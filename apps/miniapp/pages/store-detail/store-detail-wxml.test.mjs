@@ -13,4 +13,10 @@ describe('Store detail public book stock surface', () => {
     expect(template).toContain('wx:if="{{item.sellAvailable}}"');
     expect(template).toContain('库存暂时无法获取，请重试');
   });
+
+  it('offers rental navigation only for rentable listings and binds the exact SKU', () => {
+    expect(template).toContain('wx:if="{{item.rentAvailable}}"');
+    expect(template).toContain('data-id="{{item.key}}" bindtap="openInventoryRental"');
+    expect(template).toContain('去找书预约');
+  });
 });

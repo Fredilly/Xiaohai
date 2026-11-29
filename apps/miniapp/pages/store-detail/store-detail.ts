@@ -7,6 +7,7 @@ import { detailAccessMessage } from '../../utils/detail-read-error';
 type StoreBookView = {
   key: string;
   productId: string;
+  rentalQuery: string;
   title: string;
   author: string;
   isbn: string;
@@ -25,6 +26,7 @@ function presentStoreBooks(items: PublicInventoryItem[], storeId: string): Store
     .map((item) => ({
       key: item.sku.id,
       productId: item.product.id,
+      rentalQuery: item.book.isbn || item.book.title,
       title: item.book.title,
       author: item.book.author,
       isbn: item.book.isbn ?? '',
@@ -201,6 +203,25 @@ Page({
     )
       return;
     void wx.navigateTo({ url: `/pages/product/product?id=${encodeURIComponent(productId)}` });
+  },
+
+  openInventoryRental(event: WechatMiniprogram.TouchEvent) {
+    const skuId = String(event.currentTarget.dataset.id ?? '');
+    const item = this.data.inventoryItems.find((row) => row.key === skuId && row.rentAvailable);
+    if (
+      !item ||
+      !this.data.store ||
+      this.data.store.id !== this.data.id ||
+      this.wasHidden ||
+      this.pageClosed ||
+      this.data.inventoryLoading
+    )
+      return;
+    const query = item.rentalQuery.trim().slice(0, 120);
+    if (!query) return;
+    void wx.navigateTo({
+      url: `/pages/book-search/book-search?q=${encodeURIComponent(query)}&storeId=${encodeURIComponent(this.data.id)}&rentOnly=1`,
+    });
   },
 
   retry() {

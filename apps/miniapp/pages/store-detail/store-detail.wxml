@@ -71,6 +71,7 @@
             <text wx:if="{{item.sellAvailable}}" class="stock-label">可购买 · {{item.priceText}}</text>
             <text wx:if="{{item.rentAvailable}}" class="stock-label">可租借</text>
             <button wx:if="{{item.sellAvailable}}" size="mini" data-id="{{item.productId}}" bindtap="openInventoryProduct">查看商品</button>
+            <button wx:if="{{item.rentAvailable}}" size="mini" data-id="{{item.key}}" bindtap="openInventoryRental">去找书预约</button>
           </view>
         </view>
       </view>

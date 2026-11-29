@@ -18,6 +18,7 @@ const rentalKey = '44444444-4444-4444-8444-444444444444';
 type SearchPage = {
   data: {
     query: string;
+    storeId: string;
     loading: boolean;
     searched: boolean;
     errorMessage: string;
@@ -45,7 +46,10 @@ type SearchPage = {
   rentalWritePending: boolean;
   reservationViewVersion: number;
   reservationNeedsReview: boolean;
+  invalidStoreContext: boolean;
   setData(changes: Record<string, unknown>): void;
+  onLoad(query: Record<string, string | undefined>): void;
+  clearStoreFilter(): void;
   onShow(): void;
   onHide(): void;
   submitSearch(): Promise<void>;
@@ -87,6 +91,7 @@ function page(): SearchPage {
     ...definition,
     data: {
       query: '',
+      storeId: '',
       loading: false,
       searched: false,
       errorMessage: '',
@@ -106,6 +111,7 @@ function page(): SearchPage {
     rentalWritePending: false,
     reservationViewVersion: 0,
     reservationNeedsReview: false,
+    invalidStoreContext: false,
     setData(changes: Record<string, unknown>) {
       Object.assign(this.data, changes);
     },
@@ -122,6 +128,70 @@ afterEach(() => vi.resetAllMocks());
 afterAll(() => vi.unstubAllGlobals());
 
 describe('inventory book-search weak-network and permission recovery (#32/#70)', () => {
+  it('opens a rental-only search scoped to the selected store and allows clearing the store filter', async () => {
+    read.mockResolvedValueOnce([reservationItem()] as never);
+    read.mockResolvedValueOnce([inventoryItem('other', 'https://bos.invalid/other.jpg')] as never);
+    const search = page();
+    search.onLoad({ q: '9780000000002', storeId: rentalStore, rentOnly: '1' });
+    await vi.waitFor(() => expect(search.data.loading).toBe(false));
+
+    expect(search.data.storeId).toBe(rentalStore);
+    expect(search.data.selectedAvailabilityIndex).toBe(2);
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ q: '9780000000002', storeId: rentalStore, availability: 'RENT' }),
+    );
+    expect(search.data.items).toHaveLength(1);
+
+    search.clearStoreFilter();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(search.data.loading).toBe(false));
+    expect(search.data.storeId).toBe('');
+    expect(read).toHaveBeenLastCalledWith(
+      expect.objectContaining({ storeId: undefined, availability: 'RENT' }),
+    );
+  });
+
+  it('fails closed for an invalid store deep link, including retries after returning', async () => {
+    const search = page();
+    search.onLoad({ q: '9780000000002', storeId: 'store-a', rentOnly: '1' });
+    await search.submitSearch();
+    search.onHide();
+    search.onShow();
+    expect(read).not.toHaveBeenCalled();
+    expect(search.data.storeId).toBe('');
+    expect(search.data.items).toEqual([]);
+    expect(search.data.errorMessage).toContain('门店参数无效');
+  });
+
+  it('rejects a scoped inventory response that contains any other store', async () => {
+    read.mockResolvedValueOnce([inventoryItem('wrong', 'https://bos.invalid/wrong.jpg')] as never);
+    const search = page();
+    search.onLoad({ q: '9780000000002', storeId: rentalStore, rentOnly: '1' });
+    await vi.waitFor(() => expect(search.data.loading).toBe(false));
+    expect(search.data.storeId).toBe(rentalStore);
+    expect(search.data.items).toEqual([]);
+    expect(search.data.errorMessage).toContain('找书失败');
+  });
+
+  it('drops the store constraint when nearby search is explicitly requested', async () => {
+    vi.stubGlobal('wx', {
+      getLocation: (options: { success: (location: unknown) => void }) =>
+        options.success({ latitude: 30.6, longitude: 104.1 }),
+    });
+    read.mockResolvedValueOnce([reservationItem()] as never);
+    read.mockResolvedValueOnce([
+      inventoryItem('nearby', 'https://bos.invalid/nearby.jpg'),
+    ] as never);
+    const search = page();
+    search.onLoad({ q: '9780000000002', storeId: rentalStore, rentOnly: '1' });
+    await vi.waitFor(() => expect(search.data.loading).toBe(false));
+    await search.useNearby();
+    expect(search.data.storeId).toBe('');
+    expect(read).toHaveBeenLastCalledWith(
+      expect.objectContaining({ storeId: undefined, latitude: 30.6, radiusKm: 50 }),
+    );
+  });
+
   it('serializes reservation taps before the confirmation modal can complete', async () => {
     const storage = new Map<string, unknown>();
     let confirm: (result: { confirm: boolean }) => void = () => {};

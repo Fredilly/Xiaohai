@@ -15,4 +15,10 @@ describe('Book-search fulfillment entry', () => {
     expect(template).toContain('wx:if="{{locationPending}}"');
     expect(template).toContain('bindtap="disableNearby">取消定位');
   });
+
+  it('makes the scoped store filter explicit and offers a way to search all stores', () => {
+    expect(template).toContain('wx:if="{{storeId}}"');
+    expect(template).toContain('仅查看当前门店');
+    expect(template).toContain('bindtap="clearStoreFilter"');
+  });
 });

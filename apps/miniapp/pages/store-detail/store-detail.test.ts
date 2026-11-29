@@ -33,7 +33,14 @@ type StorePage = {
     inventoryQuery: string;
     inventoryLoading: boolean;
     inventoryError: boolean;
-    inventoryItems: Array<{ productId: string; available: number; priceText: string }>;
+    inventoryItems: Array<{
+      key: string;
+      productId: string;
+      rentalQuery: string;
+      rentAvailable: boolean;
+      available: number;
+      priceText: string;
+    }>;
   };
   setData(patch: Record<string, unknown>): void;
   onLoad(query: Record<string, string>): void;
@@ -43,6 +50,7 @@ type StorePage = {
   onInventoryQueryInput(event: { detail: { value: string } }): void;
   searchStoreBooks(): void;
   openInventoryProduct(event: { currentTarget: { dataset: { id: string } } }): void;
+  openInventoryRental(event: { currentTarget: { dataset: { id: string } } }): void;
 };
 
 let definition: StorePage;
@@ -75,6 +83,25 @@ function page(): StorePage {
 }
 
 describe('Public inventory in store detail', () => {
+  it('links only a listed rentable SKU to a store-scoped rental search', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    storeRead.mockResolvedValueOnce({ ...store, id: storeId } as never);
+    inventory.mockResolvedValueOnce([{ ...book, store: { id: storeId } }] as never);
+    const current = page();
+    current.onLoad({ id: storeId });
+    await vi.waitFor(() => expect(current.data.inventoryItems).toHaveLength(1));
+
+    current.openInventoryRental({ currentTarget: { dataset: { id: 'unlisted-sku' } } });
+    expect(navigateTo).not.toHaveBeenCalled();
+    current.openInventoryRental({ currentTarget: { dataset: { id: 'sku-a' } } });
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith({
+      url: `/pages/book-search/book-search?q=9780000000002&storeId=${storeId}&rentOnly=1`,
+    });
+    current.onHide();
+    current.openInventoryRental({ currentTarget: { dataset: { id: 'sku-a' } } });
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+  });
+
   it('reads stock scoped to the actual store and opens only a sellable listed product', async () => {
     const current = page();
     current.onLoad({ id: 'store-a' });

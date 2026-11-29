@@ -16,10 +16,12 @@ type InventoryViewItem = PublicInventoryItem & {
 };
 
 const availabilityValues: InventoryAvailability[] = ['ANY', 'SALE', 'RENT'];
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 Page({
   data: {
     query: '',
+    storeId: '',
     loading: false,
     searched: false,
     errorMessage: '',
@@ -40,6 +42,7 @@ Page({
   reservationNeedsReview: false,
   wasHidden: false,
   pageClosed: false,
+  invalidStoreContext: false,
 
   onShow() {
     if (this.pageClosed) return;
@@ -72,10 +75,32 @@ Page({
 
   onLoad(query: Record<string, string | undefined>) {
     const initialQuery = query.q?.trim() ?? '';
-    if (initialQuery) {
-      this.setData({ query: initialQuery });
+    const incomingStoreId = query.storeId?.trim() ?? '';
+    const storeId = uuidPattern.test(incomingStoreId) ? incomingStoreId : '';
+    if (incomingStoreId && !storeId) {
+      this.invalidStoreContext = true;
+      this.setData({
+        query: initialQuery,
+        searched: true,
+        errorMessage: '门店参数无效，请返回门店页重试。',
+      });
+      return;
+    }
+    if (initialQuery || storeId) {
+      this.setData({
+        query: initialQuery,
+        storeId,
+        selectedAvailabilityIndex: storeId && query.rentOnly === '1' ? 2 : 0,
+      });
       void this.submitSearch();
     }
+  },
+
+  clearStoreFilter() {
+    if (this.pageClosed || this.wasHidden || this.data.locationPending || !this.data.storeId)
+      return;
+    this.setData({ storeId: '' });
+    void this.submitSearch();
   },
 
   onQueryInput(event: InputEvent) {
@@ -131,6 +156,7 @@ Page({
         return;
       this.setData({
         nearbyMode: true,
+        storeId: '',
         locationPending: false,
         latitude: location.latitude,
         longitude: location.longitude,
@@ -162,10 +188,11 @@ Page({
   },
 
   async submitSearch() {
-    if (this.pageClosed || this.wasHidden) return;
+    if (this.pageClosed || this.wasHidden || this.invalidStoreContext) return;
     const version = ++this.searchRequestVersion;
     const searchParams = {
       q: this.data.query.trim() || undefined,
+      storeId: this.data.storeId || undefined,
       availability: availabilityValues[this.data.selectedAvailabilityIndex] ?? 'ANY',
       latitude: this.data.nearbyMode ? (this.data.latitude ?? undefined) : undefined,
       longitude: this.data.nearbyMode ? (this.data.longitude ?? undefined) : undefined,
@@ -182,6 +209,8 @@ Page({
     try {
       const items = await searchInventory(searchParams);
       if (this.pageClosed || this.wasHidden || version !== this.searchRequestVersion) return;
+      if (searchParams.storeId && items.some((item) => item.store.id !== searchParams.storeId))
+        throw new Error('STORE_INVENTORY_CONTEXT_MISMATCH');
       this.setData({
         searched: true,
         items: items.map((item) => ({
