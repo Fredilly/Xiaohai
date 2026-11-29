@@ -1,0 +1,243 @@
+diff --git a/apps/store-web/src/dashboard-panel.test.tsx b/apps/store-web/src/dashboard-panel.test.tsx
+new file mode 100644
+index 0000000..5d33ddb
+--- /dev/null
++++ b/apps/store-web/src/dashboard-panel.test.tsx
+@@ -0,0 +1,46 @@
++import { describe, expect, it } from 'vitest';
++import { renderToStaticMarkup } from 'react-dom/server';
++import type { StaffMeResponse } from '@xiaohai/contracts';
++import { DashboardPanel } from './dashboard-panel';
++
++function renderDashboard(permissions: string[]) {
++  const me = {
++    permissions,
++    dataScopes: [],
++    staff: { loginIdentifier: 'test.staff' },
++  } as unknown as StaffMeResponse;
++
++  return renderToStaticMarkup(<DashboardPanel token="synthetic" me={me} currentStore={null} />);
++}
++
++function metricButtonAttributes(html: string, label: string) {
++  const button = [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/g)].find((match) =>
++    match[2]?.includes(`<span>${label}</span>`),
++  );
++  expect(button).toBeDefined();
++  return button?.[1] ?? '';
++}
++
++describe('Store dashboard authorized navigation', () => {
++  it('does not expose clickable rental or fulfillment links to inventory-only staff', () => {
++    const html = renderDashboard(['stores.read', 'inventory.read']);
++
++    expect(html).toContain('图书查询');
++    expect(html).toContain('门店运营');
++    expect(html).not.toContain('当前门店预约、借出、归还与逾期处理');
++    expect(html).not.toContain('当前门店订单履约、自提核验');
++    expect(metricButtonAttributes(html, '待履约')).toContain('disabled=""');
++    expect(metricButtonAttributes(html, '进行中租借')).toContain('disabled=""');
++    expect(html).toContain('缺少 fulfillment.read');
++    expect(html).toContain('缺少 rental.read');
++  });
++
++  it('exposes the same rental and fulfillment links as the authorized sidebar', () => {
++    const html = renderDashboard(['stores.read', 'rental.read', 'fulfillment.read']);
++
++    expect(html).toContain('当前门店预约、借出、归还与逾期处理');
++    expect(html).toContain('当前门店订单履约、自提核验');
++    expect(metricButtonAttributes(html, '待履约')).not.toContain('disabled=""');
++    expect(metricButtonAttributes(html, '进行中租借')).not.toContain('disabled=""');
++  });
++});
+diff --git a/apps/store-web/src/dashboard-panel.tsx b/apps/store-web/src/dashboard-panel.tsx
+index f29d8e6..5f43d54 100644
+--- a/apps/store-web/src/dashboard-panel.tsx
++++ b/apps/store-web/src/dashboard-panel.tsx
+@@ -5,7 +5,7 @@ import { loadFulfillment } from './fulfillment-api';
+ import { loadInventory } from './inventory-api';
+ import { loadInventoryAlerts } from './operations-api';
+ import { loadRentals } from './rental-api';
+-import { storeModules } from './mock-data';
++import { visibleStoreModules } from './mock-data';
+ import { summarizeDashboard, type DashboardSummary } from './dashboard-summary';
+ 
+ type Props = {
+@@ -33,7 +33,6 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
+   const canInventory = me.permissions.includes('inventory.read');
+   const canFulfillment = me.permissions.includes('fulfillment.read');
+   const canRental = me.permissions.includes('rental.read');
+-  const canManageStore = me.permissions.includes('stores.manage');
+ 
+   useEffect(() => {
+     if (!currentStore) {
+@@ -108,8 +107,12 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
+   );
+ 
+   const visibleModules = useMemo(
+-    () => storeModules.slice(1).filter((item) => item.key !== 'manager' || canManageStore),
+-    [canManageStore],
++    () => visibleStoreModules(me.permissions).filter((item) => item.key !== 'dashboard'),
++    [me.permissions],
++  );
++  const visibleTargets = useMemo(
++    () => new Set<string>(visibleModules.map((item) => item.key)),
++    [visibleModules],
+   );
+ 
+   return (
+@@ -138,6 +141,8 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
+         {metrics.map((metric) => (
+           <button
+             key={metric.label}
++            disabled={!visibleTargets.has(metric.target)}
++            title={!visibleTargets.has(metric.target) ? '当前账号没有此模块的访问权限' : undefined}
+             onClick={() => {
+               window.location.hash = `#/${metric.target}`;
+             }}
+diff --git a/apps/store-web/src/main.tsx b/apps/store-web/src/main.tsx
+index 86459dd..4d64953 100644
+--- a/apps/store-web/src/main.tsx
++++ b/apps/store-web/src/main.tsx
+@@ -5,7 +5,7 @@ import type { StaffStore } from '@xiaohai/contracts/stores';
+ import './styles.css';
+ import { getStaffMe, loginStaff } from './staff-auth';
+ import { loadStaffStores } from './stores-api';
+-import { visibleStoreModules } from './mock-data';
++import { resolveStoreRoute } from './store-route';
+ import { BookSearchPanel } from './book-search-panel';
+ import { StoreCatalogPanel } from './store-catalog-panel';
+ import { CatalogCorrectionPanel } from './catalog-correction-panel';
+@@ -15,6 +15,7 @@ import { FulfillmentPanel } from './fulfillment-panel';
+ import { OperationsPanel } from './operations-panel';
+ import { DashboardPanel } from './dashboard-panel';
+ import { MeipingReviewPanel } from './meiping-review-panel';
++import { RouteAccessNotice } from './route-access-notice';
+ 
+ const tokenKey = 'staff_session_token';
+ const selectedStoreKey = 'staff_selected_store_id';
+@@ -115,12 +116,8 @@ function Shell({
+     };
+   }, [token]);
+ 
+-  const visibleModules = useMemo(() => visibleStoreModules(me.permissions), [me.permissions]);
+-  const module = useMemo(
+-    () => visibleModules.find((item) => item.key === active) ?? visibleModules[0]!,
+-    [active, visibleModules],
+-  );
+-  const current = visibleModules.some((item) => item.key === active) ? active : module.key;
++  const route = useMemo(() => resolveStoreRoute(active, me.permissions), [active, me.permissions]);
++  const { current, deniedModule, module, visibleModules } = route;
+   const currentStore = stores.find((store) => store.id === storeId) ?? null;
+ 
+   const chooseStore = (nextStoreId: string) => {
+@@ -178,6 +175,7 @@ function Shell({
+           </div>
+         </header>
+         {storeStatus && <p className="store-status">{storeStatus}</p>}
++        {deniedModule && <RouteAccessNotice module={deniedModule} />}
+         {current === 'dashboard' ? (
+           <DashboardPanel token={token} me={me} currentStore={currentStore} />
+         ) : current === 'books' ? (
+diff --git a/apps/store-web/src/route-access-notice.test.tsx b/apps/store-web/src/route-access-notice.test.tsx
+new file mode 100644
+index 0000000..c06caa4
+--- /dev/null
++++ b/apps/store-web/src/route-access-notice.test.tsx
+@@ -0,0 +1,17 @@
++import { renderToStaticMarkup } from 'react-dom/server';
++import { describe, expect, it } from 'vitest';
++import { storeModules } from './mock-data';
++import { RouteAccessNotice } from './route-access-notice';
++
++describe('Store Web denied-route notice', () => {
++  it('renders an explicit alert naming the denied module', () => {
++    const orders = storeModules.find((module) => module.key === 'orders')!;
++    const html = renderToStaticMarkup(<RouteAccessNotice module={orders} />);
++
++    expect(html).toContain('role="alert"');
++    expect(html).toContain('订单 / 自提 / 配送');
++    expect(html).toContain('没有');
++    expect(html).toContain('访问权限');
++    expect(html).toContain('已安全返回工作台');
++  });
++});
+diff --git a/apps/store-web/src/route-access-notice.tsx b/apps/store-web/src/route-access-notice.tsx
+new file mode 100644
+index 0000000..4cf0731
+--- /dev/null
++++ b/apps/store-web/src/route-access-notice.tsx
+@@ -0,0 +1,9 @@
++import type { StoreModule } from './mock-data';
++
++export function RouteAccessNotice({ module }: { module: StoreModule }) {
++  return (
++    <p className="store-status" role="alert">
++      当前账号没有“{module.label}”模块的访问权限，已安全返回工作台。
++    </p>
++  );
++}
+diff --git a/apps/store-web/src/store-route.test.ts b/apps/store-web/src/store-route.test.ts
+new file mode 100644
+index 0000000..385ea3e
+--- /dev/null
++++ b/apps/store-web/src/store-route.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from 'vitest';
++import { resolveStoreRoute } from './store-route';
++
++describe('Store Web route permission feedback', () => {
++  it('returns to the dashboard and identifies a known route denied by RBAC', () => {
++    const route = resolveStoreRoute('orders', ['stores.read', 'inventory.read']);
++
++    expect(route.current).toBe('dashboard');
++    expect(route.module.key).toBe('dashboard');
++    expect(route.deniedModule?.label).toBe('订单 / 自提 / 配送');
++  });
++
++  it('does not misreport an unknown hash as a permission denial', () => {
++    const route = resolveStoreRoute('not-a-real-module', ['stores.read']);
++
++    expect(route.current).toBe('dashboard');
++    expect(route.deniedModule).toBeNull();
++  });
++
++  it('opens authorized catalog routes without a denial message', () => {
++    const route = resolveStoreRoute('catalog', ['stores.read', 'catalog.edit']);
++
++    expect(route.current).toBe('catalog');
++    expect(route.module.key).toBe('catalog');
++    expect(route.deniedModule).toBeNull();
++  });
++});
+diff --git a/apps/store-web/src/store-route.ts b/apps/store-web/src/store-route.ts
+new file mode 100644
+index 0000000..599d5d4
+--- /dev/null
++++ b/apps/store-web/src/store-route.ts
+@@ -0,0 +1,25 @@
++import { storeModules, visibleStoreModules, type StoreModule } from './mock-data';
++
++export type StoreRouteResolution = {
++  visibleModules: StoreModule[];
++  current: StoreModule['key'];
++  module: StoreModule;
++  deniedModule: StoreModule | null;
++};
++
++export function resolveStoreRoute(
++  requested: string,
++  permissions: readonly string[],
++): StoreRouteResolution {
++  const visibleModules = visibleStoreModules(permissions);
++  const fallback = visibleModules.find((item) => item.key === 'dashboard') ?? visibleModules[0]!;
++  const matched = visibleModules.find((item) => item.key === requested);
++  const known = storeModules.find((item) => item.key === requested);
++
++  return {
++    visibleModules,
++    current: matched?.key ?? fallback.key,
++    module: matched ?? fallback,
++    deniedModule: known && !matched ? known : null,
++  };
++}
