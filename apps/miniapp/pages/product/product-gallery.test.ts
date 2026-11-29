@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addCartItem } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
+import { searchInventory } from '../../services/inventory';
 
 const mocks = vi.hoisted(() => ({ getProduct: vi.fn() }));
 vi.mock('../../services/commerce', () => ({ getProduct: mocks.getProduct, addCartItem: vi.fn() }));
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
+vi.mock('../../services/inventory', () => ({ searchInventory: vi.fn() }));
 vi.mock('../../utils/real-visuals', () => ({
   resolveEditorialBookCover: (_title: string, url: string | null) => url ?? '',
 }));
@@ -20,11 +22,13 @@ type PageConfig = {
   readSequence: number;
   wasHidden: boolean;
   pageClosed: boolean;
+  invalidStoreContext: boolean;
   reloadOnShow: boolean;
   pendingCartReview: boolean;
   data: { product: Detail | null; [key: string]: unknown };
   setData(changes: Record<string, unknown>): void;
   load(id: string): Promise<void>;
+  onLoad(query: Record<string, string | undefined>): void;
   onShow(): void;
   onHide(): void;
   onUnload(): void;
@@ -52,6 +56,7 @@ function makePage() {
     readSequence: 0,
     wasHidden: false,
     pageClosed: false,
+    invalidStoreContext: false,
     reloadOnShow: false,
     pendingCartReview: false,
     data: { ...definition.data },
@@ -68,6 +73,52 @@ function makePage() {
   return instance;
 }
 
+const scopedIds = {
+  productId: '55555555-5555-4555-8555-555555555555',
+  skuId: '33333333-3333-4333-8333-333333333333',
+  storeId: '22222222-2222-4222-8222-222222222222',
+};
+
+function scopedProduct() {
+  return {
+    id: scopedIds.productId,
+    name: '门店在售测试书',
+    title: '门店在售测试书',
+    isbn: '9780000000002',
+    description: null,
+    author: null,
+    publisher: null,
+    coverUrl: null,
+    mediaUrls: [],
+    skus: [
+      {
+        id: scopedIds.skuId,
+        code: 'BOOK-TEST',
+        name: '标准版',
+        priceMinor: 2500,
+        availableForSale: true,
+      },
+      {
+        id: '66666666-6666-4666-8666-666666666666',
+        code: 'BOOK-OTHER',
+        name: '非当前门店规格',
+        priceMinor: 3000,
+        availableForSale: true,
+      },
+    ],
+  };
+}
+
+function scopedInventory() {
+  return {
+    store: { id: scopedIds.storeId },
+    product: { id: scopedIds.productId },
+    sku: { id: scopedIds.skuId, priceMinor: 100 },
+    stock: { available: 2 },
+    sellAvailable: true,
+  };
+}
+
 function failedImage(productId: string, index: number, src: string) {
   return {
     currentTarget: { dataset: { id: productId, index, src } },
@@ -75,6 +126,93 @@ function failedImage(productId: string, index: number, src: string) {
 }
 
 describe('product detail media gallery (#208)', () => {
+  it('uses the selected store SKU and local price for linked book inventory, not global SKU prices', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory).mockResolvedValueOnce([scopedInventory()] as never);
+    const current = makePage();
+    current.onLoad.call(current, {
+      id: scopedIds.productId,
+      storeId: scopedIds.storeId,
+      skuId: scopedIds.skuId,
+    });
+    await vi.waitFor(() => expect(current.data.product?.skus).toHaveLength(1));
+    expect(searchInventory).toHaveBeenCalledExactlyOnceWith({
+      storeId: scopedIds.storeId,
+      q: '9780000000002',
+      availability: 'SALE',
+      limit: 100,
+    });
+    expect(current.data.product?.skus).toMatchObject([
+      { id: scopedIds.skuId, priceMinor: 100, availableForSale: true },
+    ]);
+    expect(current.data.storeInventoryMessage).toBe('');
+    await current.add.call(current, {
+      currentTarget: { dataset: { sku: scopedIds.skuId } },
+    } as never);
+    expect(addCartItem).toHaveBeenCalledExactlyOnceWith(scopedIds.skuId, 1);
+  });
+
+  it('never falls back to global catalog pricing after an invalid store link, including on return', async () => {
+    const current = makePage();
+    current.onLoad.call(current, {
+      id: scopedIds.productId,
+      storeId: scopedIds.storeId,
+      skuId: 'malformed-sku',
+    });
+    expect(current.data.error).toBe(true);
+    expect(current.data.accessMessage).toContain('参数无效');
+    current.onHide.call(current);
+    current.onShow.call(current);
+    await current.load.call(current, scopedIds.productId);
+    expect(mocks.getProduct).not.toHaveBeenCalled();
+    expect(searchInventory).not.toHaveBeenCalled();
+    expect(current.data.product).toBeNull();
+  });
+
+  it('rejects inventory returned for another store instead of showing an unverified price', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory).mockResolvedValueOnce([
+      { ...scopedInventory(), store: { id: 'other-store' } },
+    ] as never);
+    const current = makePage();
+    current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+    await vi.waitFor(() => expect(current.data.loading).toBe(false));
+    expect(current.data.error).toBe(true);
+    expect(current.data.product).toBeNull();
+    expect(addCartItem).not.toHaveBeenCalled();
+  });
+
+  it('hides buy options when a store no longer has the linked SKU available', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory).mockResolvedValueOnce([]);
+    const current = makePage();
+    current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+    await vi.waitFor(() => expect(current.data.loading).toBe(false));
+    expect(current.data.error).toBe(false);
+    expect(current.data.product?.skus).toEqual([]);
+    expect(current.data.storeInventoryMessage).toContain('无可购买库存');
+    await current.add.call(current, {
+      currentTarget: { dataset: { sku: scopedIds.skuId } },
+    } as never);
+    expect(addCartItem).not.toHaveBeenCalled();
+  });
+
+  it('discards an in-flight store inventory result when the page is hidden', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    let releaseInventory!: (rows: Awaited<ReturnType<typeof searchInventory>>) => void;
+    vi.mocked(searchInventory).mockImplementationOnce(
+      () => new Promise((resolve) => (releaseInventory = resolve)),
+    );
+    const current = makePage();
+    current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+    await vi.waitFor(() => expect(searchInventory).toHaveBeenCalledOnce());
+    current.onHide.call(current);
+    releaseInventory([scopedInventory()] as never);
+    await Promise.resolve();
+    expect(current.data.product).toBeNull();
+    expect(current.data.loading).toBe(false);
+  });
+
   it('shows ordered detail media once without repeating the main cover', async () => {
     mocks.getProduct.mockResolvedValue({
       id: 'product-1',

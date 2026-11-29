@@ -1,5 +1,6 @@
 import { addCartItem, getProduct, type Product } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
+import { searchInventory } from '../../services/inventory';
 import { detailAccessMessage } from '../../utils/detail-read-error';
 import {
   presentCatalogProduct,
@@ -10,6 +11,8 @@ type DisplayProduct = PresentedProduct & {
   displayCoverUrl: string;
   gallery: Array<{ key: number; url: string }>;
 };
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function detailGallery(product: Product): DisplayProduct['gallery'] {
   const seen = new Set<string>(product.coverUrl ? [product.coverUrl] : []);
@@ -28,10 +31,14 @@ Page({
   readSequence: 0,
   wasHidden: false,
   pageClosed: false,
+  invalidStoreContext: false,
   reloadOnShow: false,
   pendingCartReview: false,
   data: {
     id: '',
+    storeId: '',
+    sourceSkuId: '',
+    storeInventoryMessage: '',
     product: null as DisplayProduct | null,
     loading: true,
     error: false,
@@ -42,11 +49,23 @@ Page({
   onLoad(q: Record<string, string | undefined>) {
     const id = q.id ?? '';
     this.setData({ id });
+    const storeId = q.storeId?.trim() ?? '';
+    const skuId = q.skuId?.trim() ?? '';
+    if ((storeId || skuId) && (!uuidPattern.test(storeId) || !uuidPattern.test(skuId))) {
+      this.invalidStoreContext = true;
+      this.setData({
+        loading: false,
+        error: true,
+        accessMessage: '门店商品参数无效，请返回门店页重试。',
+      });
+      return;
+    }
+    this.setData({ storeId, sourceSkuId: skuId });
     if (id) void this.load(id);
     else this.setData({ loading: false, error: true });
   },
   onShow() {
-    if (this.pageClosed) return;
+    if (this.pageClosed || this.invalidStoreContext) return;
     this.wasHidden = false;
     if (this.reloadOnShow && this.data.id) {
       this.reloadOnShow = false;
@@ -67,11 +86,54 @@ Page({
     this.setData({ product: null, message: '' });
   },
   async load(id: string) {
-    if (this.wasHidden || this.pageClosed) return;
+    if (this.wasHidden || this.pageClosed || this.invalidStoreContext) return;
     const sequence = ++this.readSequence;
-    this.setData({ product: null, loading: true, error: false, accessMessage: '', message: '' });
+    this.setData({
+      product: null,
+      loading: true,
+      error: false,
+      accessMessage: '',
+      message: '',
+      storeInventoryMessage: '',
+    });
     try {
-      const product = await getProduct(id);
+      let product = await getProduct(id);
+      let storeInventoryMessage = '';
+      if (this.data.storeId) {
+        const { storeId, sourceSkuId } = this.data;
+        const query = (product.isbn || product.title || product.name).trim().slice(0, 120);
+        if (!query) throw new Error('STORE_PRODUCT_QUERY_MISSING');
+        const items = await searchInventory({
+          storeId,
+          q: query,
+          availability: 'SALE',
+          limit: 100,
+        });
+        if (items.some((item) => item.store.id !== storeId))
+          throw new Error('STORE_INVENTORY_CONTEXT_MISMATCH');
+        const matching = items.filter(
+          (item) => item.product.id === id && item.sku.id === sourceSkuId,
+        );
+        const listedSku = product.skus.find((sku) => sku.id === sourceSkuId);
+        if (matching.length > 1 || (matching.length && !listedSku))
+          throw new Error('STORE_SKU_CONTEXT_MISMATCH');
+        const listing = matching[0];
+        const sellable =
+          Boolean(listing?.sellAvailable) &&
+          Boolean(listedSku?.availableForSale) &&
+          Number.isSafeInteger(listing?.stock.available) &&
+          (listing?.stock.available ?? 0) > 0 &&
+          Number.isSafeInteger(listing?.sku.priceMinor) &&
+          (listing?.sku.priceMinor ?? -1) >= 0;
+        product = {
+          ...product,
+          skus:
+            sellable && listedSku && listing
+              ? [{ ...listedSku, priceMinor: listing.sku.priceMinor }]
+              : [],
+        };
+        if (!sellable) storeInventoryMessage = '本店当前无可购买库存，请返回门店页重新查询。';
+      }
       if (
         sequence !== this.readSequence ||
         this.data.id !== id ||
@@ -85,6 +147,7 @@ Page({
           ...presentCatalogProduct(product),
           gallery: detailGallery(product),
         },
+        storeInventoryMessage,
         loading: false,
         error: false,
         ...(this.pendingCartReview
@@ -110,6 +173,7 @@ Page({
   },
   retry() {
     if (
+      !this.invalidStoreContext &&
       !this.wasHidden &&
       !this.pageClosed &&
       this.data.id &&

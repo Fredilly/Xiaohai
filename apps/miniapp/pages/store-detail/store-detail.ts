@@ -193,16 +193,19 @@ Page({
   },
 
   openInventoryProduct(event: WechatMiniprogram.TouchEvent) {
-    const productId = String(event.currentTarget.dataset.id ?? '');
+    const skuId = String(event.currentTarget.dataset.id ?? '');
+    const item = this.data.inventoryItems.find((row) => row.key === skuId && row.sellAvailable);
     if (
-      !productId ||
+      !item ||
       this.wasHidden ||
       this.pageClosed ||
       this.data.inventoryLoading ||
-      !this.data.inventoryItems.some((item) => item.productId === productId && item.sellAvailable)
+      this.data.store?.id !== this.data.id
     )
       return;
-    void wx.navigateTo({ url: `/pages/product/product?id=${encodeURIComponent(productId)}` });
+    void wx.navigateTo({
+      url: `/pages/product/product?id=${encodeURIComponent(item.productId)}&storeId=${encodeURIComponent(this.data.id)}&skuId=${encodeURIComponent(skuId)}`,
+    });
   },
 
   openInventoryRental(event: WechatMiniprogram.TouchEvent) {

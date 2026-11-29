@@ -11,6 +11,7 @@ describe('Store detail public book stock surface', () => {
     expect(template).toContain('bindtap="searchStoreBooks"');
     expect(template).toContain('bindtap="openInventoryProduct"');
     expect(template).toContain('wx:if="{{item.sellAvailable}}"');
+    expect(template).toContain('data-id="{{item.key}}" bindtap="openInventoryProduct"');
     expect(template).toContain('库存暂时无法获取，请重试');
   });
 

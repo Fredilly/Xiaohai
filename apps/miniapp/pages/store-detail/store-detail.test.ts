@@ -103,25 +103,37 @@ describe('Public inventory in store detail', () => {
   });
 
   it('reads stock scoped to the actual store and opens only a sellable listed product', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const skuId = '33333333-3333-4333-8333-333333333333';
+    const productId = '55555555-5555-4555-8555-555555555555';
+    storeRead.mockResolvedValueOnce({ ...store, id: storeId } as never);
+    inventory.mockResolvedValueOnce([
+      {
+        ...book,
+        store: { id: storeId },
+        sku: { ...book.sku, id: skuId },
+        product: { id: productId },
+      },
+    ] as never);
     const current = page();
-    current.onLoad({ id: 'store-a' });
+    current.onLoad({ id: storeId });
     await vi.waitFor(() => expect(current.data.inventoryItems).toHaveLength(1));
 
     expect(inventory).toHaveBeenCalledExactlyOnceWith({
-      storeId: 'store-a',
+      storeId,
       q: undefined,
       limit: 30,
     });
     expect(current.data.inventoryItems[0]).toMatchObject({
-      productId: 'product-a',
+      productId,
       available: 2,
       priceText: '¥1.00',
     });
-    current.openInventoryProduct({ currentTarget: { dataset: { id: 'other-product' } } });
+    current.openInventoryProduct({ currentTarget: { dataset: { id: 'unlisted-sku' } } });
     expect(navigateTo).not.toHaveBeenCalled();
-    current.openInventoryProduct({ currentTarget: { dataset: { id: 'product-a' } } });
+    current.openInventoryProduct({ currentTarget: { dataset: { id: skuId } } });
     expect(navigateTo).toHaveBeenCalledExactlyOnceWith({
-      url: '/pages/product/product?id=product-a',
+      url: `/pages/product/product?id=${productId}&storeId=${storeId}&skuId=${skuId}`,
     });
   });
 
