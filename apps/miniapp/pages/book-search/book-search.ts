@@ -261,15 +261,24 @@ Page({
   },
 
   openProduct(event: WechatMiniprogram.TouchEvent) {
-    const id = String(event.currentTarget.dataset.id ?? '');
-    if (
-      id &&
-      !this.pageClosed &&
-      !this.wasHidden &&
-      !this.data.loading &&
-      this.data.items.some((item) => item.product.id === id && item.sellAvailable)
-    )
-      void wx.navigateTo({ url: `/pages/product/product?id=${encodeURIComponent(id)}` });
+    if (this.pageClosed || this.wasHidden || this.data.loading || this.invalidStoreContext) return;
+    const productId = String(event.currentTarget.dataset.productId ?? '');
+    const storeId = String(event.currentTarget.dataset.storeId ?? '');
+    const skuId = String(event.currentTarget.dataset.skuId ?? '');
+    if (![productId, storeId, skuId].every((id) => uuidPattern.test(id))) return;
+    // A title or product may have multiple stores/SKUs with different local prices.
+    // Never substitute the first product row or drop its exact store/SKU context.
+    const selected = this.data.items.find(
+      (item) =>
+        item.product.id === productId &&
+        item.store.id === storeId &&
+        item.sku.id === skuId &&
+        item.sellAvailable,
+    );
+    if (!selected) return;
+    void wx.navigateTo({
+      url: `/pages/product/product?id=${encodeURIComponent(productId)}&storeId=${encodeURIComponent(storeId)}&skuId=${encodeURIComponent(skuId)}`,
+    });
   },
 
   coverError(event: WechatMiniprogram.TouchEvent) {

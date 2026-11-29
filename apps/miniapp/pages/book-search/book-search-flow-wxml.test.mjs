@@ -7,7 +7,10 @@ describe('Book-search fulfillment entry', () => {
   it('directs available sale listings to the real product/cart/checkout flow', () => {
     expect(template).toContain('bindtap="openProduct"');
     expect(template).toContain('wx:if="{{item.sellAvailable}}"');
-    expect(template).toContain('购买商品并加入购物车后，可在结算页选择门店和自提/配送方式');
+    expect(template).toContain('data-product-id="{{item.product.id}}"');
+    expect(template).toContain('data-store-id="{{item.store.id}}"');
+    expect(template).toContain('data-sku-id="{{item.sku.id}}"');
+    expect(template).toContain('购买会带上这家门店的 SKU 和售价');
     expect(template).not.toContain('showDeferredFlow');
   });
 

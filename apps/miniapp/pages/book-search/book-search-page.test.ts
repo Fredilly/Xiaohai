@@ -14,6 +14,7 @@ const rentalConsumer = '11111111-1111-4111-8111-111111111111';
 const rentalStore = '22222222-2222-4222-8222-222222222222';
 const rentalSku = '33333333-3333-4333-8333-333333333333';
 const rentalKey = '44444444-4444-4444-8444-444444444444';
+const rentalProduct = '55555555-5555-4555-8555-555555555555';
 
 type SearchPage = {
   data: {
@@ -85,6 +86,7 @@ function reservationItem() {
     key: `${rentalSku}:${rentalStore}`,
     displayCoverUrl: 'https://bos.invalid/rental.jpg',
     sku: { id: rentalSku, priceMinor: 1200 },
+    product: { id: rentalProduct, coverUrl: 'https://bos.invalid/rental.jpg' },
     store: { id: rentalStore, distanceKm: null },
   };
 }
@@ -495,21 +497,69 @@ describe('inventory book-search weak-network and permission recovery (#32/#70)',
     const search = page();
     search.data.items = [reservationItem()];
     search.openStore({ currentTarget: { dataset: { id: 'other-store' } } } as never);
-    search.openProduct({ currentTarget: { dataset: { id: 'other-product' } } } as never);
+    search.openProduct({
+      currentTarget: {
+        dataset: { productId: rentalProduct, storeId: rentalStore, skuId: 'other' },
+      },
+    } as never);
     expect(navigateTo).not.toHaveBeenCalled();
     search.openStore({ currentTarget: { dataset: { id: rentalStore } } } as never);
     search.openProduct({
-      currentTarget: { dataset: { id: 'product-reservation' } },
+      currentTarget: {
+        dataset: { productId: rentalProduct, storeId: rentalStore, skuId: rentalSku },
+      },
     } as never);
     expect(navigateTo).toHaveBeenCalledTimes(2);
+    expect(navigateTo).toHaveBeenLastCalledWith({
+      url: `/pages/product/product?id=${rentalProduct}&storeId=${rentalStore}&skuId=${rentalSku}`,
+    });
     search.data.loading = true;
     search.openStore({ currentTarget: { dataset: { id: rentalStore } } } as never);
     expect(navigateTo).toHaveBeenCalledTimes(2);
     search.onHide();
     search.openProduct({
-      currentTarget: { dataset: { id: 'product-reservation' } },
+      currentTarget: {
+        dataset: { productId: rentalProduct, storeId: rentalStore, skuId: rentalSku },
+      },
     } as never);
     expect(navigateTo).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not confuse stores sharing the same product or accept invented store/SKU tuples', () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('wx', { navigateTo });
+    const otherStore = '66666666-6666-4666-8666-666666666666';
+    const otherSku = '77777777-7777-4777-8777-777777777777';
+    const search = page();
+    search.data.items = [
+      reservationItem(),
+      {
+        ...reservationItem(),
+        key: `${otherSku}:${otherStore}`,
+        sku: { id: otherSku },
+        store: { id: otherStore },
+      },
+    ];
+    const click = (storeId: string, skuId: string) =>
+      search.openProduct({
+        currentTarget: { dataset: { productId: rentalProduct, storeId, skuId } },
+      } as never);
+
+    click(otherStore, rentalSku);
+    click(rentalStore, otherSku);
+    expect(navigateTo).not.toHaveBeenCalled();
+
+    click(otherStore, otherSku);
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith({
+      url: `/pages/product/product?id=${rentalProduct}&storeId=${otherStore}&skuId=${otherSku}`,
+    });
+
+    search.data.items[1]!.sellAvailable = false;
+    click(otherStore, otherSku);
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+    search.invalidStoreContext = true;
+    click(rentalStore, rentalSku);
+    expect(navigateTo).toHaveBeenCalledTimes(1);
   });
 
   it('rejects an invented rental row and a stale confirmation after search changes', async () => {
