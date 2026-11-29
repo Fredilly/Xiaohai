@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPictureBook, PictureBookApiError } from '../../services/picture-book';
+vi.mock('../../config', () => ({ isPublicAiCreationEnabled: () => true }));
 import { consumerToken } from '../../services/consumer-session';
 
 vi.mock('../../services/picture-book', () => ({

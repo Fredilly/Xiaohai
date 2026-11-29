@@ -37,14 +37,14 @@
         <text wx:if="{{item.config.eyebrow}}" class="eyebrow">{{item.config.eyebrow}}</text>
         <text class="hero-title">{{item.title}}</text>
         <text wx:if="{{item.subtitle}}" class="hero-subtitle">{{item.subtitle}}</text>
-        <text wx:if="{{item.action}}" class="hero-cta">立即探索 →</text>
+        <text wx:if="{{item.action}}" class="hero-cta">{{!aiCreationEnabled && (item.action.target === 'ai' || item.action.target === 'story-create') ? '查看已有作品 →' : '立即探索 →'}}</text>
       </view>
       <view wx:elif="{{item.sectionType === 'FEATURE_GRID'}}" class="section feature-section">
         <view class="section-head"><text class="section-title">{{item.title}}</text><text class="section-note">{{item.subtitle}}</text></view>
         <view class="grid">
           <view class="card {{entry.key === 'shop' ? 'card-featured' : ''}}" wx:for="{{item.config.items}}" wx:for-item="entry" wx:key="key" data-target="{{entry.key}}" bindtap="openAction" aria-label="{{entry.title}}">
             <view class="feature-icon"><image src="/assets/ui/{{entry.key === 'shop' ? 'shop' : entry.key === 'story-create' || entry.key === 'ai' ? 'magic' : entry.key === 'picture-books' ? 'book' : entry.key === 'animations' ? 'play' : 'star'}}.svg" /></view>
-            <text class="card-title">{{entry.title}}</text>
+            <text class="card-title">{{!aiCreationEnabled && (entry.key === 'ai' || entry.key === 'story-create') ? '我的故事作品' : entry.title}}</text>
             <text wx:if="{{entry.subtitle}}" class="card-subtitle">{{entry.subtitle}}</text>
             <text wx:if="{{entry.badge}}" class="badge">{{entry.badge}}</text>
           </view>

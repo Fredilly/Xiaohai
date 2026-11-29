@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../config', () => ({ isPublicAiCreationEnabled: () => true }));
 import type { PictureBookDetail } from '@xiaohai/contracts/picture-book';
 import { consumerToken } from '../../services/consumer-session';
 import {

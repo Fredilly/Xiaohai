@@ -1,4 +1,6 @@
 <view class="page">
+  <view wx:if="{{!transactionsEnabled}}" class="state-card">首发版本暂不开放在线下单、支付或配送，请查看门店与库存。</view>
+  <block wx:else>
   <view class="hero hero-soft">
 
     <text class="hero-title">确认订单</text>
@@ -80,5 +82,6 @@
     </view>
 
     <view wx:elif="{{quoting}}" class="state-card">正在计算履约费用…</view>
+  </block>
   </block>
 </view>

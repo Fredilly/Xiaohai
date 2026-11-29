@@ -3,6 +3,7 @@ import type { PublicStore } from '@xiaohai/contracts/stores';
 import { searchInventory } from '../../services/inventory';
 import { getStore } from '../../services/stores';
 import { detailAccessMessage } from '../../utils/detail-read-error';
+import { isPublicTransactionEnabled } from '../../config';
 
 type StoreBookView = {
   key: string;
@@ -43,6 +44,7 @@ Page({
   wasHidden: false,
   pageClosed: false,
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     id: '',
     store: null as PublicStore | null,
     loading: true,
@@ -209,6 +211,7 @@ Page({
   },
 
   openInventoryRental(event: WechatMiniprogram.TouchEvent) {
+    if (!isPublicTransactionEnabled()) return;
     const skuId = String(event.currentTarget.dataset.id ?? '');
     const item = this.data.inventoryItems.find((row) => row.key === skuId && row.rentAvailable);
     if (

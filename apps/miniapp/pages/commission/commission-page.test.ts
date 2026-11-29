@@ -16,6 +16,7 @@ vi.mock('../../services/consumer-session', () => ({
   consumerToken: vi.fn(),
   storedConsumerId: vi.fn(),
 }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 
 vi.mock('../../services/commission', () => ({
   createReferralLink: vi.fn(),

@@ -18,6 +18,7 @@ import {
   selectCharacterReference,
 } from '../../services/picture-book';
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicAiCreationEnabled } from '../../config';
 
 const sleep = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -62,6 +63,7 @@ function playbackUrls(
 
 Page({
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     id: '',
     detail: null as PictureBookDetail | null,
     references: {},

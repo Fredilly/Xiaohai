@@ -1,5 +1,6 @@
 import { deleteCartItem, getCart, updateCartItem } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicTransactionEnabled } from '../../config';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -12,6 +13,7 @@ Page({
   invalidStoreContext: false,
   reloadAfterMutation: false,
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     storeId: '',
     contextError: '',
     cart: null as Awaited<ReturnType<typeof getCart>> | null,
@@ -36,7 +38,7 @@ Page({
     this.setData({ storeId });
   },
   onShow() {
-    if (this.pageClosed || this.invalidStoreContext) return;
+    if (!isPublicTransactionEnabled() || this.pageClosed || this.invalidStoreContext) return;
     this.wasHidden = false;
     if (this.mutationInFlight) {
       this.reloadAfterMutation = true;
@@ -97,7 +99,8 @@ Page({
     }
   },
   async mutate(action: () => Promise<unknown>) {
-    if (this.mutationInFlight || this.wasHidden || this.pageClosed) return;
+    if (!isPublicTransactionEnabled() || this.mutationInFlight || this.wasHidden || this.pageClosed)
+      return;
     const session = consumerToken();
     if (!session) {
       this.setData({ cart: null, loading: false, needsLogin: true });
@@ -171,6 +174,7 @@ Page({
   },
   checkout() {
     if (
+      !isPublicTransactionEnabled() ||
       this.mutationInFlight ||
       this.wasHidden ||
       this.pageClosed ||

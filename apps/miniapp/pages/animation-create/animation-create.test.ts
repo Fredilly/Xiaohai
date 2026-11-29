@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumerToken } from '../../services/consumer-session';
 import { AnimationApiError, createAnimation } from '../../services/animation';
+vi.mock('../../config', () => ({ isPublicAiCreationEnabled: () => true }));
 
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
 vi.mock('../../services/animation', () => ({

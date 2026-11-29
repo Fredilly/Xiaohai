@@ -2,6 +2,7 @@ import { addCartItem, getProduct, type Product } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
 import { InventoryApiError, searchInventory } from '../../services/inventory';
 import { detailAccessMessage } from '../../utils/detail-read-error';
+import { isPublicTransactionEnabled } from '../../config';
 import {
   presentCatalogProduct,
   type DisplayProduct as PresentedProduct,
@@ -65,6 +66,7 @@ Page({
   reloadOnShow: false,
   pendingCartReview: false,
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     id: '',
     storeId: '',
     sourceSkuId: '',
@@ -208,7 +210,8 @@ Page({
       void this.load(this.data.id);
   },
   async add(e: WechatMiniprogram.TouchEvent) {
-    if (this.addInFlight || this.wasHidden || this.pageClosed) return;
+    if (!isPublicTransactionEnabled() || this.addInFlight || this.wasHidden || this.pageClosed)
+      return;
     const skuId = String(e.currentTarget.dataset.sku ?? '');
     if (!this.data.product?.skus.some((sku) => sku.id === skuId && sku.availableForSale)) return;
     const session = consumerToken();
@@ -292,7 +295,8 @@ Page({
     if (urls.includes(current)) void wx.previewImage({ current, urls });
   },
   openCart() {
-    if (this.addInFlight || this.wasHidden || this.pageClosed) return;
+    if (!isPublicTransactionEnabled() || this.addInFlight || this.wasHidden || this.pageClosed)
+      return;
     void wx.navigateTo({
       url: this.data.storeId
         ? `/pages/cart/cart?storeId=${encodeURIComponent(this.data.storeId)}`

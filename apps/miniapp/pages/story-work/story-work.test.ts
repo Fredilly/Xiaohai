@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../config', () => ({ isPublicAiCreationEnabled: () => true }));
 
 const mocks = vi.hoisted(() => ({
   token: vi.fn(),

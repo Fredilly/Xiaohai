@@ -1,5 +1,6 @@
 import { createPictureBook, PictureBookApiError } from '../../services/picture-book';
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicAiCreationEnabled } from '../../config';
 
 type InputEvent = { detail: { value?: string } };
 
@@ -9,6 +10,7 @@ Page({
   pageClosed: false,
   navigating: false,
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     workId: '',
     versionId: '',
     title: '',
@@ -57,6 +59,7 @@ Page({
   },
   async submit() {
     if (
+      !isPublicAiCreationEnabled() ||
       this.pageClosed ||
       this.data.submitting ||
       this.data.creationUnknown ||

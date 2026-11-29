@@ -5,6 +5,7 @@ import { getStore, listStores } from '../../services/stores';
 import { createFulfillmentOrder, quoteFulfillment } from '../../services/fulfillment';
 
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 vi.mock('../../services/commerce', () => ({ listAddresses: vi.fn() }));
 vi.mock('../../services/stores', () => ({ listStores: vi.fn(), getStore: vi.fn() }));
 vi.mock('../../services/fulfillment', () => ({

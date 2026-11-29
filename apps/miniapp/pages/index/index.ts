@@ -1,8 +1,15 @@
 import { getPublicHome, type HomeSection } from '../../services/home';
 import { resolveHomeTargetUrl } from './home-navigation';
 import { clearFailedHeroMedia, homeDisplaySections } from './home-display';
+import { isPublicAiCreationEnabled } from '../../config';
 Page({
-  data: { loading: true, error: false, pageTitle: '小海童话', sections: [] as HomeSection[] },
+  data: {
+    loading: true,
+    error: false,
+    pageTitle: '小海童话',
+    sections: [] as HomeSection[],
+    aiCreationEnabled: isPublicAiCreationEnabled(),
+  },
   onLoad() {
     void this.loadHome();
   },
@@ -35,6 +42,6 @@ Page({
   openAction(event: WechatMiniprogram.TouchEvent) {
     const target = String(event.currentTarget.dataset.target ?? '');
     if (!target) return;
-    void wx.navigateTo({ url: resolveHomeTargetUrl(target) });
+    void wx.navigateTo({ url: resolveHomeTargetUrl(target, isPublicAiCreationEnabled()) });
   },
 });

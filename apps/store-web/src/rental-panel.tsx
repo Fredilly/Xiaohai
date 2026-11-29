@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RentalView } from '@xiaohai/contracts/rental';
 import { loadRentals, rentalAction } from './rental-api';
+import { launchFinancialWritesEnabled } from './launch-write-availability';
 import {
   clearRentalActionKey,
   getOrCreateRentalActionKey,
@@ -28,6 +29,7 @@ export function RentalPanel({
   const [status, setStatus] = useState('正在加载…');
   const [busy, setBusy] = useState('');
   const [pickupCodes, setPickupCodes] = useState<Record<string, string>>({});
+  const writesEnabled = launchFinancialWritesEnabled();
   const mounted = useRef(false);
   const requestSequence = useRef(0);
   const actionInFlight = useRef(false);
@@ -88,6 +90,7 @@ export function RentalPanel({
   }, [refresh]);
 
   const act = async (id: string, action: 'borrow' | 'return') => {
+    if (!writesEnabled) return;
     if (actionInFlight.current) return;
     const item = items.find((row) => row.id === id && row.storeId === storeId);
     if (
@@ -140,6 +143,7 @@ export function RentalPanel({
         当前只加载工作台选中的门店。取书码只由顾客端显示；员工现场输入 6
         位码，服务端再次校验门店范围、库存与状态。
       </p>
+      {!writesEnabled && <p role="note">首发正式版仅开放租借记录查询，借出与归还操作暂未开放。</p>}
       <button type="button" disabled={Boolean(busy)} onClick={() => void refresh()}>
         刷新记录
       </button>
@@ -166,7 +170,7 @@ export function RentalPanel({
                 <td>{item.dueAt ? new Date(item.dueAt).toLocaleString() : '—'}</td>
                 <td>
                   <div className="inline-actions">
-                    {item.status === 'RESERVED' && (
+                    {writesEnabled && item.status === 'RESERVED' && (
                       <>
                         <input
                           inputMode="numeric"
@@ -188,7 +192,7 @@ export function RentalPanel({
                         </button>
                       </>
                     )}
-                    {(item.status === 'BORROWED' || item.status === 'OVERDUE') && (
+                    {writesEnabled && (item.status === 'BORROWED' || item.status === 'OVERDUE') && (
                       <button
                         disabled={busy === item.id}
                         onClick={() => void act(item.id, 'return')}

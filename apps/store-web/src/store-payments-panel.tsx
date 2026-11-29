@@ -5,12 +5,14 @@ import {
   reconciliationResponseSchema,
   type PaymentStatus,
 } from '@xiaohai/contracts/payments';
+import { launchFinancialWritesEnabled } from './launch-write-availability';
 type Props = { token: string; storeId: string; permissions: string[] };
 const env = import.meta.env as { VITE_API_BASE_URL?: string };
 export function StorePaymentsPanel(props: Props) {
   return <Session key={`${props.token}:${props.storeId}`} {...props} />;
 }
 function Session({ token, storeId, permissions }: Props) {
+  const writesEnabled = launchFinancialWritesEnabled();
   const [rows, setRows] = useState<PaymentStatus[]>([]);
   const [message, setMessage] = useState('读取本店支付记录；退款不会自动登记实物退货。');
   const [busy, setBusy] = useState(false);
@@ -48,6 +50,7 @@ function Session({ token, storeId, permissions }: Props) {
     };
   }, []);
   async function act(paymentId: string, refund: boolean) {
+    if (!writesEnabled) return;
     if (pending.current || !rows.some((r) => r.id === paymentId)) return;
     if (!permissions.includes(refund ? 'payments.refund' : 'payments.reconcile')) return;
     if (
@@ -82,6 +85,7 @@ function Session({ token, storeId, permissions }: Props) {
     <section className="panel" aria-label="本店支付与退款">
       <h2>本店支付与整单退款</h2>
       <p>只显示本店履约订单的最近 100 笔支付。每项操作仍需独立权限；退款和实物退货分开处理。</p>
+      {!writesEnabled && <p role="note">首发正式版仅开放支付记录查询，退款与对账操作暂未开放。</p>}
       <p role="status">{message}</p>
       <button disabled={busy} onClick={() => void load()}>
         刷新本店支付
@@ -105,12 +109,12 @@ function Session({ token, storeId, permissions }: Props) {
                 {row.reviewRequired ? ' · 需人工处理' : ''}
               </td>
               <td>
-                {permissions.includes('payments.reconcile') && (
+                {writesEnabled && permissions.includes('payments.reconcile') && (
                   <button disabled={busy} onClick={() => void act(row.id, false)}>
                     查询对账
                   </button>
                 )}
-                {permissions.includes('payments.refund') && (
+                {writesEnabled && permissions.includes('payments.refund') && (
                   <button
                     disabled={busy || row.status !== 'SUCCEEDED'}
                     onClick={() => void act(row.id, true)}

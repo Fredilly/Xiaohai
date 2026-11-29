@@ -3,6 +3,7 @@ import { searchInventory } from '../../services/inventory';
 import { consumerToken, storedConsumerId } from '../../services/consumer-session';
 import { createRental, randomId } from '../../services/rental';
 import { clearRentalKey, pendingRentalKey, persistRentalKey } from '../../services/rental-retry';
+import { isPublicTransactionEnabled } from '../../config';
 import { clearFailedBookSearchCover, resolveBookSearchCover } from './book-search-display';
 
 type InputEvent = { detail: { value?: string } };
@@ -20,6 +21,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 
 Page({
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     query: '',
     storeId: '',
     invalidStoreFilter: false,
@@ -291,7 +293,13 @@ Page({
   },
 
   async reserveRental(event: WechatMiniprogram.TouchEvent) {
-    if (this.rentalReservationInFlight || this.pageClosed || this.wasHidden || this.data.loading)
+    if (
+      !isPublicTransactionEnabled() ||
+      this.rentalReservationInFlight ||
+      this.pageClosed ||
+      this.wasHidden ||
+      this.data.loading
+    )
       return;
     const storeId = String(event.currentTarget.dataset.storeId ?? '');
     const skuId = String(event.currentTarget.dataset.skuId ?? '');
