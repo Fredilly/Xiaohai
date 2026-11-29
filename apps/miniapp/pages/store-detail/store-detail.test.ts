@@ -4,6 +4,7 @@ import { getStore } from '../../services/stores';
 
 vi.mock('../../services/inventory', () => ({ searchInventory: vi.fn() }));
 vi.mock('../../services/stores', () => ({ getStore: vi.fn() }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 
 const inventory = vi.mocked(searchInventory);
 const storeRead = vi.mocked(getStore);

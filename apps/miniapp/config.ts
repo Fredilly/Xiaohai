@@ -19,3 +19,14 @@ export function getApiBaseUrl(): string {
   if (!environment) throw new Error('Unsupported WeChat environment version');
   return apiBaseUrlByEnvironment[environment];
 }
+
+// Release V1 is catalog/stock read-only for consumers. UAT still exercises
+// transaction paths in isolated staging. Unknown environments fail closed.
+export function isPublicTransactionEnabled(): boolean {
+  try {
+    const version = wx.getAccountInfoSync().miniProgram.envVersion;
+    return version === 'develop' || version === 'trial';
+  } catch {
+    return false;
+  }
+}

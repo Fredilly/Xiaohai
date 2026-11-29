@@ -1,9 +1,16 @@
 import { listProducts } from '../../services/commerce';
 import { clearFailedShopCover } from './shop-display';
 import { presentCatalogProduct, type DisplayProduct } from '../../utils/catalog-presentation';
+import { isPublicTransactionEnabled } from '../../config';
 
 Page({
-  data: { q: '', products: [] as DisplayProduct[], loading: true, error: false },
+  data: {
+    q: '',
+    products: [] as DisplayProduct[],
+    loading: true,
+    error: false,
+    transactionsEnabled: isPublicTransactionEnabled(),
+  },
   requestVersion: 0,
   pageClosed: false,
   wasHidden: false,
@@ -64,7 +71,7 @@ Page({
     if (products !== this.data.products) this.setData({ products });
   },
   cart() {
-    if (this.pageClosed || this.wasHidden) return;
+    if (!isPublicTransactionEnabled() || this.pageClosed || this.wasHidden) return;
     void wx.navigateTo({ url: '/pages/cart/cart' });
   },
 });

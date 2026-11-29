@@ -50,7 +50,7 @@
 
     <view class="section card inventory-panel">
       <text class="section-title">本店有货图书</text>
-      <text class="muted inventory-help">读取本店实时可用库存，最多显示 30 条。可输入书名、作者或 ISBN 查找；最终以结算或预约确认时的库存为准。</text>
+      <text class="muted inventory-help">{{transactionsEnabled ? '读取本店实时可用库存，最多显示 30 条。可输入书名、作者或 ISBN 查找；最终以结算或预约确认时的库存为准。' : '读取本店实时可用库存，最多显示 30 条。在线购买和租借预约暂未开放。'}}</text>
       <view class="inventory-search-row">
         <input class="inventory-query" value="{{inventoryQuery}}" maxlength="120" placeholder="书名 / 作者 / ISBN" confirm-type="search" bindinput="onInventoryQueryInput" bindconfirm="searchStoreBooks" />
         <button size="mini" class="inventory-search-btn" bindtap="searchStoreBooks" loading="{{inventoryLoading}}">查询</button>
@@ -68,10 +68,10 @@
           <text wx:if="{{item.isbn}}" class="muted">ISBN {{item.isbn}}</text>
           <view class="store-book-footer">
             <text class="stock-label">可用 {{item.available}} 本</text>
-            <text wx:if="{{item.sellAvailable}}" class="stock-label">可购买 · {{item.priceText}}</text>
-            <text wx:if="{{item.rentAvailable}}" class="stock-label">可租借</text>
+            <text wx:if="{{item.sellAvailable}}" class="stock-label">{{transactionsEnabled ? '可购买' : '可售库存'}} · {{item.priceText}}</text>
+            <text wx:if="{{item.rentAvailable}}" class="stock-label">{{transactionsEnabled ? '可租借' : '可租库存'}}</text>
             <button wx:if="{{item.sellAvailable}}" size="mini" data-id="{{item.key}}" bindtap="openInventoryProduct">查看商品</button>
-            <button wx:if="{{item.rentAvailable}}" size="mini" data-id="{{item.key}}" bindtap="openInventoryRental">去找书预约</button>
+            <button wx:if="{{transactionsEnabled && item.rentAvailable}}" size="mini" data-id="{{item.key}}" bindtap="openInventoryRental">去找书预约</button>
           </view>
         </view>
       </view>

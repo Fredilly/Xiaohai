@@ -8,6 +8,7 @@ import {
 } from '../../services/fulfillment';
 import { getStore, listStores } from '../../services/stores';
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicTransactionEnabled } from '../../config';
 
 type PickerEvent = { detail: { value: string } };
 type TextInputEvent = { detail: { value?: string } };
@@ -47,6 +48,7 @@ Page({
   invalidStoreContext: false,
   navigating: false,
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     addresses: [] as Address[],
     stores: [] as PublicStore[],
     storeSearchText: '',
@@ -73,6 +75,13 @@ Page({
   },
 
   onLoad(query: Record<string, string | undefined> = {}) {
+    if (!isPublicTransactionEnabled()) {
+      this.setData({
+        loading: false,
+        errorMessage: '首发版本暂不开放在线下单，请返回门店页查看图书库存。',
+      });
+      return;
+    }
     const requestedStoreId = query.storeId?.trim() ?? '';
     if (requestedStoreId && !uuidPattern.test(requestedStoreId)) {
       this.invalidStoreContext = true;
@@ -442,6 +451,7 @@ Page({
 
   async create() {
     if (
+      !isPublicTransactionEnabled() ||
       this.invalidStoreContext ||
       this.wasHidden ||
       this.pageClosed ||

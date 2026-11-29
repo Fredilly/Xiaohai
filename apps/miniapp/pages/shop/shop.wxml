@@ -1,10 +1,10 @@
 <view class="page">
   <text class="page-heading">小海商城</text>
-  <text class="state-copy">商品展示参考价，实际售价以结算所选门店为准。</text>
+  <text class="state-copy">{{transactionsEnabled ? '商品展示参考价，实际售价以结算所选门店为准。' : '商品和门店库存可查询；在线购买暂未开放。'}}</text>
   <view class="commerce-toolbar">
     <input placeholder="搜索商品、书名、作者或 ISBN" value="{{q}}" bindinput="onInput" confirm-type="search" bindconfirm="search" />
     <button bindtap="search">搜索</button>
-    <button bindtap="cart">购物车</button>
+    <button wx:if="{{transactionsEnabled}}" bindtap="cart">购物车</button>
   </view>
   <view wx:if="{{loading}}" class="state-card"><text class="state-title">正在加载商品…</text></view>
   <view wx:elif="{{error}}" class="state-card"><text class="state-title">商品暂时无法加载</text><button bindtap="search">重试</button></view>

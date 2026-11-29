@@ -1,5 +1,7 @@
 <view class="page">
   <text class="page-heading">购物车</text>
+  <view wx:if="{{!transactionsEnabled}}" class="state-card">首发版本暂不开放在线购买和结算，请到门店页查询实时库存。</view>
+  <block wx:else>
   <text class="state-copy">{{storeId ? '当前显示来源门店报价；结算时重新核对门店售价、库存与订单。' : '当前为参考价；结算时选择门店后，按该店售价重新核对。'}}</text>
   <view wx:if="{{loading}}" class="state-card">正在加载购物车…</view>
   <view wx:elif="{{needsLogin}}" class="state-card"><text class="state-title">登录后查看购物车</text><text class="state-copy">购物车属于个人账户，请先微信登录。</text><button class="primary-btn" bindtap="goToLogin">去登录</button></view>
@@ -12,5 +14,6 @@
       <view class="quantity-actions"><button size="mini" disabled="{{mutating}}" data-id="{{item.id}}" bindtap="minus">−</button><text>{{item.quantity}}</text><button size="mini" disabled="{{mutating}}" data-id="{{item.id}}" bindtap="plus">＋</button><button size="mini" disabled="{{mutating}}" data-id="{{item.id}}" bindtap="remove">删除</button></view>
     </view></view>
     <view class="bottom-action"><view class="money-row"><text>参考小计</text><text class="price">¥{{cart.subtotalMinor/100}}</text></view><button class="primary-btn" disabled="{{mutating}}" bindtap="checkout">确认订单</button></view>
+  </block>
   </block>
 </view>

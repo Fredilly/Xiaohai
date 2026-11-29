@@ -86,6 +86,7 @@ import { registerHqReadRoutes } from './hq/hq-read-routes.js';
 import { StaffAdminService } from './hq/staff-admin-service.js';
 import { registerStaffAdminRoutes } from './hq/staff-admin-routes.js';
 import { RedisRateLimitStore } from './security/rate-limit.js';
+import { registerPublicTransactionFreeze } from './security/public-transaction-freeze.js';
 
 const config = loadServiceConfig(process.env);
 const { db, pool } = createDatabase(process.env);
@@ -146,6 +147,7 @@ const app = buildApp({
   // Direct local development remains untrusted so X-Forwarded-For cannot spoof rate-limit identity.
   trustProxy: config.APP_ENV === 'dev' ? false : 1,
 });
+registerPublicTransactionFreeze(app, config.APP_ENV);
 registerCommerceRoutes(app, { commerce, consumerSessions: sessions, staffAuthorization });
 const storeCatalogRead = new StoreCatalogReadService(db);
 registerStoreCatalogReadRoutes(app, {
