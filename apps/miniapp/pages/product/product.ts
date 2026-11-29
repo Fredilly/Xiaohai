@@ -1,6 +1,6 @@
 import { addCartItem, getProduct, type Product } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
-import { searchInventory } from '../../services/inventory';
+import { InventoryApiError, searchInventory } from '../../services/inventory';
 import { detailAccessMessage } from '../../utils/detail-read-error';
 import {
   presentCatalogProduct,
@@ -24,6 +24,36 @@ function detailGallery(product: Product): DisplayProduct['gallery'] {
     if (gallery.length === 12) break;
   }
   return gallery;
+}
+
+async function readStoreSkuInventory(product: Product, storeId: string, skuId: string) {
+  try {
+    return await searchInventory({ storeId, skuId, availability: 'SALE', limit: 2 });
+  } catch (error) {
+    // Old Staging APIs reject the newly introduced `skuId` selector with 400.
+    // A bounded SKU-code search is read-only; exact identity and store pricing
+    // are still enforced by the caller. Never use a broad unscoped price.
+    if (
+      !(error instanceof InventoryApiError) ||
+      error.statusCode !== 400 ||
+      error.apiCode !== 'INVALID_REQUEST'
+    )
+      throw error;
+    const sku = product.skus.find((item) => item.id === skuId);
+    const code = sku?.code.trim() ?? '';
+    if (!code || code.length > 120) throw error;
+    const candidates = await searchInventory({
+      storeId,
+      q: code,
+      availability: 'SALE',
+      limit: 100,
+    });
+    if (candidates.some((item) => item.store.id !== storeId))
+      throw new Error('STORE_INVENTORY_CONTEXT_MISMATCH');
+    if (candidates.some((item) => item.sku.id === skuId && item.product.id !== product.id))
+      throw new Error('STORE_SKU_CONTEXT_MISMATCH');
+    return candidates.filter((item) => item.sku.id === skuId && item.product.id === product.id);
+  }
 }
 
 Page({
@@ -101,12 +131,7 @@ Page({
       let storeInventoryMessage = '';
       if (this.data.storeId) {
         const { storeId, sourceSkuId } = this.data;
-        const items = await searchInventory({
-          storeId,
-          skuId: sourceSkuId,
-          availability: 'SALE',
-          limit: 2,
-        });
+        const items = await readStoreSkuInventory(product, storeId, sourceSkuId);
         if (
           items.some(
             (item) =>

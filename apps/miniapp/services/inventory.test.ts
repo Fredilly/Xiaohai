@@ -74,6 +74,19 @@ describe('Mini Program M13 inventory service', () => {
     await expect(searchInventory()).rejects.toThrow('Inventory API 500');
   });
 
+  it('preserves the safe API error code needed to distinguish legacy query rejection', async () => {
+    requestMock.mockImplementation((options: WechatMiniprogram.RequestOption) => {
+      options.success?.({
+        data: { error: { code: 'INVALID_REQUEST' } },
+        statusCode: 400,
+      } as never);
+    });
+    await expect(searchInventory()).rejects.toMatchObject({
+      statusCode: 400,
+      apiCode: 'INVALID_REQUEST',
+    });
+  });
+
   it('passes a precise store/SKU selector for book detail instead of broad text search', async () => {
     requestMock.mockImplementation((options: WechatMiniprogram.RequestOption) => {
       options.success?.({ data: { items: [] }, statusCode: 200 } as never);

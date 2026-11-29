@@ -9,6 +9,15 @@ export type InventoryQuery = Omit<PublicInventoryQuery, 'availability'> & {
   availability?: InventoryAvailability;
 };
 
+export class InventoryApiError extends Error {
+  constructor(
+    readonly statusCode: number,
+    readonly apiCode: string | undefined,
+  ) {
+    super(`Inventory API ${statusCode}`);
+  }
+}
+
 async function request<T>(path: string): Promise<T> {
   const response = await new Promise<WechatMiniprogram.RequestSuccessCallbackResult>(
     (resolve, reject) =>
@@ -22,7 +31,13 @@ async function request<T>(path: string): Promise<T> {
   );
 
   if (response.statusCode < 200 || response.statusCode >= 300) {
-    throw new Error(`Inventory API ${response.statusCode}`);
+    const data: unknown = response.data;
+    const error = data && typeof data === 'object' && 'error' in data ? data.error : undefined;
+    const apiCode =
+      error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : undefined;
+    throw new InventoryApiError(response.statusCode, apiCode);
   }
   return response.data as T;
 }

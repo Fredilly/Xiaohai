@@ -2,12 +2,22 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addCartItem } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
-import { searchInventory } from '../../services/inventory';
+import { InventoryApiError, searchInventory } from '../../services/inventory';
 
 const mocks = vi.hoisted(() => ({ getProduct: vi.fn() }));
 vi.mock('../../services/commerce', () => ({ getProduct: mocks.getProduct, addCartItem: vi.fn() }));
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
-vi.mock('../../services/inventory', () => ({ searchInventory: vi.fn() }));
+vi.mock('../../services/inventory', () => ({
+  InventoryApiError: class extends Error {
+    constructor(
+      readonly statusCode: number,
+      readonly apiCode: string | undefined,
+    ) {
+      super(`Inventory API ${statusCode}`);
+    }
+  },
+  searchInventory: vi.fn(),
+}));
 vi.mock('../../utils/real-visuals', () => ({
   resolveEditorialBookCover: (_title: string, url: string | null) => url ?? '',
 }));
@@ -165,6 +175,83 @@ describe('product detail media gallery (#208)', () => {
       currentTarget: { dataset: { sku: scopedIds.skuId } },
     } as never);
     expect(addCartItem).toHaveBeenCalledExactlyOnceWith(scopedIds.skuId, 1);
+  });
+
+  it('safely reads the exact local SKU from an older Staging API that rejects the new selector', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory)
+      .mockRejectedValueOnce(new InventoryApiError(400, 'INVALID_REQUEST'))
+      .mockResolvedValueOnce([
+        { ...scopedInventory(), sku: { id: 'different-sku', priceMinor: 999 } },
+        scopedInventory(),
+      ] as never);
+    const current = makePage();
+    current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+    await vi.waitFor(() => expect(current.data.product?.skus).toHaveLength(1));
+    expect(searchInventory).toHaveBeenNthCalledWith(1, {
+      storeId: scopedIds.storeId,
+      skuId: scopedIds.skuId,
+      availability: 'SALE',
+      limit: 2,
+    });
+    expect(searchInventory).toHaveBeenNthCalledWith(2, {
+      storeId: scopedIds.storeId,
+      q: 'BOOK-TEST',
+      availability: 'SALE',
+      limit: 100,
+    });
+    expect(current.data.product?.skus).toMatchObject([{ id: scopedIds.skuId, priceMinor: 100 }]);
+  });
+
+  it('never retries unrelated API failures or unexpected 400 validation errors as legacy support', async () => {
+    for (const error of [
+      new InventoryApiError(403, 'FORBIDDEN'),
+      new InventoryApiError(500, 'INTERNAL_ERROR'),
+      new InventoryApiError(400, 'OTHER_VALIDATION_ERROR'),
+    ]) {
+      vi.clearAllMocks();
+      mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+      vi.mocked(searchInventory).mockRejectedValueOnce(error);
+      const current = makePage();
+      current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+      await vi.waitFor(() => expect(current.data.loading).toBe(false));
+      expect(current.data.product).toBeNull();
+      expect(current.data.error).toBe(true);
+      expect(searchInventory).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('fails closed on cross-store or mismatched-product legacy fallback results', async () => {
+    for (const rows of [
+      [{ ...scopedInventory(), store: { id: 'other-store' } }],
+      [{ ...scopedInventory(), product: { id: 'another-product' } }],
+      [scopedInventory(), scopedInventory()],
+    ]) {
+      vi.clearAllMocks();
+      mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+      vi.mocked(searchInventory)
+        .mockRejectedValueOnce(new InventoryApiError(400, 'INVALID_REQUEST'))
+        .mockResolvedValueOnce(rows as never);
+      const current = makePage();
+      current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+      await vi.waitFor(() => expect(current.data.loading).toBe(false));
+      expect(current.data.product).toBeNull();
+      expect(current.data.error).toBe(true);
+      expect(addCartItem).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps purchase unavailable if bounded legacy search cannot locate the exact SKU', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory)
+      .mockRejectedValueOnce(new InventoryApiError(400, 'INVALID_REQUEST'))
+      .mockResolvedValueOnce([]);
+    const current = makePage();
+    current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+    await vi.waitFor(() => expect(current.data.loading).toBe(false));
+    expect(current.data.error).toBe(false);
+    expect(current.data.product?.skus).toEqual([]);
+    expect(current.data.storeInventoryMessage).toContain('无可购买库存');
   });
 
   it('never falls back to global catalog pricing after an invalid store link, including on return', async () => {
