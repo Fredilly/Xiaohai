@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { launchFinancialWritesEnabled } from './launch-write-availability';
 import { RentalPanel } from './rental-panel';
 import { StorePaymentsPanel } from './store-payments-panel';
+import { FulfillmentPanel } from './fulfillment-panel';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -22,6 +23,11 @@ describe('store production launch financial controls', () => {
     );
     expect(rental).toContain('借出与归还操作暂未开放');
     expect(payments).toContain('退款与对账操作暂未开放');
+    const fulfillment = renderToStaticMarkup(
+      <FulfillmentPanel token="synthetic" storeId="store" />,
+    );
+    expect(fulfillment).toContain('自提准备、核销、配送出库和完成操作暂未开放');
+    expect(fulfillment).not.toContain('synthetic');
   });
 
   it('retains staging rental and payment UAT actions', () => {
@@ -31,5 +37,9 @@ describe('store production launch financial controls', () => {
       <RentalPanel token="synthetic" storeId="store" staffAccountId="staff" />,
     );
     expect(rental).not.toContain('借出与归还操作暂未开放');
+    const fulfillment = renderToStaticMarkup(
+      <FulfillmentPanel token="synthetic" storeId="store" />,
+    );
+    expect(fulfillment).not.toContain('自提准备、核销、配送出库和完成操作暂未开放');
   });
 });
