@@ -52,6 +52,11 @@
   margin-top: 14rpx;
 }
 
+.store-search-hint {
+  display: block;
+  margin-top: 12rpx;
+}
+
 .store-search-result {
   margin: 0;
   text-align: left;

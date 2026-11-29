@@ -37,6 +37,7 @@
         <button size="mini" disabled="{{creating || orderAttempted || storeSearching}}" loading="{{storeSearching}}" bindtap="searchStoreChoices">找门店</button>
       </view>
       <text wx:if="{{storeSearchError}}" class="demo-note">{{storeSearchError}}</text>
+      <text wx:if="{{storeSearchHint}}" class="muted store-search-hint">{{storeSearchHint}}</text>
       <view wx:if="{{storeSearchResults.length}}" class="store-search-results">
         <button wx:for="{{storeSearchResults}}" wx:key="id" class="store-search-result" size="mini" data-id="{{item.id}}" disabled="{{creating || orderAttempted}}" bindtap="selectStoreSearchResult">{{item.name}} · {{item.city}}</button>
       </view>

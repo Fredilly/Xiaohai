@@ -53,6 +53,7 @@ Page({
     storeSearchResults: [] as PublicStore[],
     storeSearching: false,
     storeSearchError: '',
+    storeSearchHint: '',
     addressIndex: 0,
     storeIndex: 0,
     addressId: '',
@@ -101,6 +102,7 @@ Page({
       storeSearchResults: [],
       storeSearching: false,
       storeSearchError: '',
+      storeSearchHint: '',
     });
   },
   onShow() {
@@ -155,6 +157,7 @@ Page({
       storeSearchResults: [],
       storeSearching: false,
       storeSearchError: '',
+      storeSearchHint: '',
       quote: null,
       loading: true,
       quoting: false,
@@ -267,6 +270,7 @@ Page({
       storeSearchResults: [],
       storeSearching: false,
       storeSearchError: '',
+      storeSearchHint: '',
     });
   },
 
@@ -285,16 +289,26 @@ Page({
       this.setData({
         storeSearchResults: [],
         storeSearchError: '登录状态已变化，请重新进入结算。',
+        storeSearchHint: '',
       });
       return;
     }
     const query = this.data.storeSearchText.trim();
     if (query.length < 2) {
-      this.setData({ storeSearchResults: [], storeSearchError: '请至少输入两个字搜索门店。' });
+      this.setData({
+        storeSearchResults: [],
+        storeSearchError: '请至少输入两个字搜索门店。',
+        storeSearchHint: '',
+      });
       return;
     }
     const sequence = ++this.storeSearchSequence;
-    this.setData({ storeSearchResults: [], storeSearching: true, storeSearchError: '' });
+    this.setData({
+      storeSearchResults: [],
+      storeSearching: true,
+      storeSearchError: '',
+      storeSearchHint: '',
+    });
     try {
       const results = await listStores({ q: query, limit: 50 });
       if (sequence !== this.storeSearchSequence || this.wasHidden || this.pageClosed) return;
@@ -304,10 +318,22 @@ Page({
         results.some((store) => !uuidPattern.test(store.id) || typeof store.name !== 'string')
       )
         throw new Error('INVALID_STORE_SEARCH_RESULTS');
-      this.setData({ storeSearchResults: results });
+      this.setData({
+        storeSearchResults: results,
+        storeSearchHint:
+          results.length === 0
+            ? '没有找到名称匹配的门店，请换个关键词。'
+            : results.length >= 50
+              ? '最多显示前 50 家门店，请输入更完整的名称缩小范围。'
+              : `找到 ${results.length} 家门店，请点击选择。`,
+      });
     } catch {
       if (sequence !== this.storeSearchSequence || this.wasHidden || this.pageClosed) return;
-      this.setData({ storeSearchResults: [], storeSearchError: '门店搜索失败，请重试。' });
+      this.setData({
+        storeSearchResults: [],
+        storeSearchError: '门店搜索失败，请重试。',
+        storeSearchHint: '',
+      });
     } finally {
       if (sequence === this.storeSearchSequence && !this.wasHidden && !this.pageClosed)
         this.setData({ storeSearching: false });
@@ -343,6 +369,7 @@ Page({
       storeSearchResults: [],
       storeSearchText: '',
       storeSearchError: '',
+      storeSearchHint: '',
       errorMessage: '',
     });
     void this.preview();
@@ -480,6 +507,7 @@ Page({
       storeSearchResults: [],
       storeSearching: false,
       storeSearchError: '',
+      storeSearchHint: '',
     });
     try {
       const result = await createFulfillmentOrder(

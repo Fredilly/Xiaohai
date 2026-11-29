@@ -17,6 +17,7 @@ describe('Checkout delivery address recovery', () => {
     expect(template).toContain('bindinput="onStoreSearchInput"');
     expect(template).toContain('bindtap="searchStoreChoices"');
     expect(template).toContain('bindtap="selectStoreSearchResult"');
+    expect(template).toContain('wx:if="{{storeSearchHint}}"');
     expect(template).toContain('disabled="{{creating || orderAttempted}}"');
   });
 });

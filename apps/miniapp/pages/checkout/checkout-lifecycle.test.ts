@@ -60,6 +60,7 @@ type CheckoutPage = {
     storeSearchResults: Array<{ id: string; name: string }>;
     storeSearching: boolean;
     storeSearchError: string;
+    storeSearchHint: string;
   };
   setData(changes: Record<string, unknown>): void;
   onLoad(query: Record<string, string | undefined>): void;
@@ -151,6 +152,7 @@ describe('Checkout order submission lifecycle and account isolation', () => {
     await current.searchStoreChoices();
     expect(stores).toHaveBeenLastCalledWith({ q: '其他城市', limit: 50 });
     expect(current.data.storeSearchResults).toHaveLength(1);
+    expect(current.data.storeSearchHint).toContain('1 家');
     expect(current.data.storeId).toBe('store-a');
     expect(quote).toHaveBeenCalledTimes(1);
 
@@ -165,7 +167,78 @@ describe('Checkout order submission lifecycle and account isolation', () => {
     expect(current.data.storeId).toBe(otherStore);
     expect(current.data.requestedStoreId).toBe(otherStore);
     expect(current.data.storeSearchResults).toEqual([]);
+    expect(current.data.storeSearchHint).toBe('');
     expect(quote).toHaveBeenLastCalledWith('PICKUP', otherStore, undefined);
+  });
+
+  it('shows a real empty state for a valid store-name search without changing the quote', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    stores.mockResolvedValueOnce([]);
+    current.onStoreSearchInput({ detail: { value: '找不到的门店' } });
+    await current.searchStoreChoices();
+    expect(current.data.storeSearchResults).toEqual([]);
+    expect(current.data.storeSearchHint).toContain('没有找到');
+    expect(current.data.storeSearchError).toBe('');
+    expect(current.data.storeId).toBe('store-a');
+    expect(quote).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('asks for a narrower store name when results reach the first-page limit', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    stores.mockResolvedValueOnce(
+      Array.from({ length: 50 }, (_, index) => ({
+        id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+        name: `测试门店${index + 1}`,
+      })) as never,
+    );
+    current.onStoreSearchInput({ detail: { value: '测试门店' } });
+    await current.searchStoreChoices();
+    expect(current.data.storeSearchResults).toHaveLength(50);
+    expect(current.data.storeSearchHint).toContain('前 50 家');
+    expect(current.data.storeId).toBe('store-a');
+    expect(quote).toHaveBeenCalledOnce();
+  });
+
+  it('shows an error on a failed store search and lets a clean retry replace it', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    stores.mockRejectedValueOnce(new Error('offline'));
+    current.onStoreSearchInput({ detail: { value: '南门店' } });
+    await current.searchStoreChoices();
+    expect(current.data.storeSearchError).toContain('重试');
+    expect(current.data.storeSearchHint).toBe('');
+    stores.mockResolvedValueOnce([
+      { id: '22222222-2222-4222-8222-222222222222', name: '南门店' },
+    ] as never);
+    await current.searchStoreChoices();
+    expect(current.data.storeSearchError).toBe('');
+    expect(current.data.storeSearchHint).toContain('1 家');
+    expect(current.data.storeId).toBe('store-a');
+    expect(quote).toHaveBeenCalledOnce();
+  });
+
+  it('does not replace a newer store-search hint with a stale network error', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    const stale = pending<Awaited<ReturnType<typeof listStores>>>();
+    stores.mockReturnValueOnce(stale.promise);
+    current.onStoreSearchInput({ detail: { value: '旧门店' } });
+    const firstSearch = current.searchStoreChoices();
+    current.onStoreSearchInput({ detail: { value: '新门店' } });
+    stores.mockResolvedValueOnce([]);
+    await current.searchStoreChoices();
+    stale.reject(new Error('late network error'));
+    await firstSearch;
+    expect(current.data.storeSearchError).toBe('');
+    expect(current.data.storeSearchHint).toContain('没有找到');
+    expect(current.data.storeId).toBe('store-a');
   });
 
   it('discards stale store-search replies after the input changes', async () => {
