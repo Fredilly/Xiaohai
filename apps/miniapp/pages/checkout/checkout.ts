@@ -6,7 +6,7 @@ import {
   quoteFulfillment,
   randomClientRequestId,
 } from '../../services/fulfillment';
-import { listStores } from '../../services/stores';
+import { getStore, listStores } from '../../services/stores';
 import { consumerToken } from '../../services/consumer-session';
 
 type PickerEvent = { detail: { value: string } };
@@ -151,7 +151,29 @@ Page({
       return;
     }
     try {
-      const [addresses, stores] = await Promise.all([listAddresses(), listStores({ limit: 50 })]);
+      const [addresses, listedStores] = await Promise.all([
+        listAddresses(),
+        listStores({ limit: 50 }),
+      ]);
+      if (sequence !== this.loadSequence || this.wasHidden || this.pageClosed) return;
+      if (consumerToken() !== session) {
+        this.setData({ loading: false, errorMessage: '登录状态已变化，请重新进入结算。' });
+        return;
+      }
+      const desiredStoreId = this.data.orderAttempted
+        ? this.data.storeId
+        : this.data.requestedStoreId;
+      let stores = listedStores;
+      if (desiredStoreId && !listedStores.some((item) => item.id === desiredStoreId)) {
+        try {
+          // A linked store may be outside the public list's first 50 rows.
+          // Verify that exact store, never silently select a different one.
+          const selected = await getStore(desiredStoreId);
+          if (selected.id === desiredStoreId) stores = [...listedStores, selected];
+        } catch {
+          // Unknown/unavailable stores stay unselected; preview will fail closed.
+        }
+      }
       if (sequence !== this.loadSequence || this.wasHidden || this.pageClosed) return;
       if (consumerToken() !== session) {
         this.setData({ loading: false, errorMessage: '登录状态已变化，请重新进入结算。' });
@@ -164,9 +186,6 @@ Page({
           this.data.orderAttempted ? item.id === this.data.addressId : item.isDefault,
         ),
       );
-      const desiredStoreId = this.data.orderAttempted
-        ? this.data.storeId
-        : this.data.requestedStoreId;
       const selectedStoreIndex = desiredStoreId
         ? stores.findIndex((item) => item.id === desiredStoreId)
         : 0;

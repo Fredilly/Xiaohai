@@ -6,7 +6,7 @@ import { listStores } from '../../services/stores';
 
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
 vi.mock('../../services/commerce', () => ({ listAddresses: vi.fn() }));
-vi.mock('../../services/stores', () => ({ listStores: vi.fn() }));
+vi.mock('../../services/stores', () => ({ listStores: vi.fn(), getStore: vi.fn() }));
 
 vi.mock('../../services/fulfillment', () => ({
   quoteFulfillment: vi.fn(),

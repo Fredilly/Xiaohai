@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumerToken } from '../../services/consumer-session';
 import { listAddresses } from '../../services/commerce';
-import { listStores } from '../../services/stores';
+import { getStore, listStores } from '../../services/stores';
 import { createFulfillmentOrder, quoteFulfillment } from '../../services/fulfillment';
 
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
 vi.mock('../../services/commerce', () => ({ listAddresses: vi.fn() }));
-vi.mock('../../services/stores', () => ({ listStores: vi.fn() }));
+vi.mock('../../services/stores', () => ({ listStores: vi.fn(), getStore: vi.fn() }));
 vi.mock('../../services/fulfillment', () => ({
   createFulfillmentOrder: vi.fn(),
   quoteFulfillment: vi.fn(),
@@ -16,6 +16,7 @@ vi.mock('../../services/fulfillment', () => ({
 const token = vi.mocked(consumerToken);
 const addresses = vi.mocked(listAddresses);
 const stores = vi.mocked(listStores);
+const storeDetail = vi.mocked(getStore);
 const quote = vi.mocked(quoteFulfillment);
 const create = vi.mocked(createFulfillmentOrder);
 const redirectTo = vi.fn();
@@ -80,6 +81,7 @@ beforeEach(() => {
   token.mockReturnValue('account-a');
   addresses.mockResolvedValue({ addresses: [] });
   stores.mockResolvedValue([{ id: 'store-a', name: '东门' }] as never);
+  storeDetail.mockRejectedValue(new Error('store not found'));
   quote.mockResolvedValue(priced as never);
   create.mockResolvedValue({ orderId: 'order-a' });
 });
@@ -153,8 +155,49 @@ describe('Checkout order submission lifecycle and account isolation', () => {
     expect(current.data.storeId).toBe('');
     expect(current.data.quote).toBeNull();
     expect(quote).not.toHaveBeenCalled();
+    expect(storeDetail).toHaveBeenCalledExactlyOnceWith(missingStoreId);
     await current.create();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('resolves the original store outside the first 50 results without changing the quote store', async () => {
+    const linkedId = '22222222-2222-4222-8222-222222222222';
+    stores.mockResolvedValueOnce([{ id: 'store-a', name: '第一页门店' }] as never);
+    storeDetail.mockResolvedValueOnce({ id: linkedId, name: '原始门店' } as never);
+    quote.mockResolvedValueOnce({ ...priced, store: { id: linkedId, name: '原始门店' } } as never);
+    const current = page();
+    current.onLoad({ storeId: linkedId });
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe(linkedId));
+    expect(storeDetail).toHaveBeenCalledExactlyOnceWith(linkedId);
+    expect(current.data.storeId).toBe(linkedId);
+    expect(quote).toHaveBeenCalledWith('PICKUP', linkedId, undefined);
+  });
+
+  it('rejects an exact-store lookup that returns another store and never quotes the first row', async () => {
+    const linkedId = '22222222-2222-4222-8222-222222222222';
+    storeDetail.mockResolvedValueOnce({ id: 'store-a', name: '错误门店' } as never);
+    const current = page();
+    current.onLoad({ storeId: linkedId });
+    await vi.waitFor(() => expect(current.data.errorMessage).toContain('没有可用'));
+    expect(current.data.storeId).toBe('');
+    expect(current.data.quote).toBeNull();
+    expect(quote).not.toHaveBeenCalled();
+  });
+
+  it('discards a late exact-store response after the account changes', async () => {
+    const linkedId = '22222222-2222-4222-8222-222222222222';
+    const delayed = pending<Awaited<ReturnType<typeof getStore>>>();
+    storeDetail.mockReturnValueOnce(delayed.promise);
+    addresses.mockResolvedValueOnce({ addresses: [{ id: 'old-account-private' }] } as never);
+    const current = page();
+    current.onLoad({ storeId: linkedId });
+    await vi.waitFor(() => expect(storeDetail).toHaveBeenCalledOnce());
+    token.mockReturnValue('account-b');
+    delayed.resolve({ id: linkedId, name: '原始门店' } as never);
+    await vi.waitFor(() => expect(current.data.errorMessage).toContain('登录状态已变化'));
+    expect(current.data.addresses).toEqual([]);
+    expect(current.data.quote).toBeNull();
+    expect(quote).not.toHaveBeenCalled();
   });
 
   it('does not read or create a checkout for malformed linked store parameters', async () => {
