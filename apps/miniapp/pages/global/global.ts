@@ -15,6 +15,10 @@ type InputEvent = { detail: { value?: string } };
 type PickerEvent = { detail: { value?: string | number } };
 
 Page({
+  requestSequence: 0,
+  locationSequence: 0,
+  wasHidden: false,
+  pageClosed: false,
   data: {
     loading: false,
     storeStatus: 'loading',
@@ -26,6 +30,7 @@ Page({
     selectedRegionIndex: 0,
     stores: [] as PublicStore[],
     nearbyMode: false,
+    locationPending: false,
     latitude: null as number | null,
     longitude: null as number | null,
     mapLatitude: 30.657,
@@ -37,7 +42,38 @@ Page({
     await this.loadInitialData();
   },
 
+  onHide() {
+    this.wasHidden = true;
+    this.requestSequence++;
+    this.locationSequence++;
+    this.setData({
+      loading: false,
+      locationPending: false,
+      stores: [],
+      markers: [],
+      storeStatus: 'loading',
+      storeCountLabel: storeCountLabel('loading', 0),
+    });
+  },
+
+  onShow() {
+    if (this.pageClosed || !this.wasHidden) return;
+    this.wasHidden = false;
+    if (this.data.regions.length) void this.refreshStores();
+    else void this.loadInitialData();
+  },
+
+  onUnload() {
+    this.pageClosed = true;
+    this.wasHidden = true;
+    this.requestSequence++;
+    this.locationSequence++;
+    this.setData({ loading: false, locationPending: false, stores: [], markers: [] });
+  },
+
   async loadInitialData() {
+    if (this.wasHidden || this.pageClosed) return;
+    const sequence = ++this.requestSequence;
     this.setData({
       loading: true,
       storeStatus: 'loading',
@@ -46,12 +82,14 @@ Page({
     });
     try {
       const [regions, stores] = await Promise.all([listRegions(), listStores()]);
+      if (sequence !== this.requestSequence || this.wasHidden || this.pageClosed) return;
       this.applyStores(stores);
       this.setData({
         regions,
         regionNames: ['全部区域', ...regions.map((region) => region.name)],
       });
     } catch {
+      if (sequence !== this.requestSequence || this.wasHidden || this.pageClosed) return;
       this.setData({
         stores: [],
         markers: [],
@@ -60,7 +98,8 @@ Page({
         errorMessage: '门店信息加载失败，请稍后重试。',
       });
     } finally {
-      this.setData({ loading: false });
+      if (sequence === this.requestSequence && !this.wasHidden && !this.pageClosed)
+        this.setData({ loading: false });
     }
   },
 
@@ -83,7 +122,10 @@ Page({
   },
 
   async useNearby() {
-    this.setData({ loading: true, errorMessage: '' });
+    if (this.wasHidden || this.pageClosed || this.data.locationPending) return;
+    const locationSequence = ++this.locationSequence;
+    let searchStarted = false;
+    this.setData({ loading: true, locationPending: true, errorMessage: '' });
     try {
       const location = await new Promise<WechatMiniprogram.GetLocationSuccessCallbackResult>(
         (resolve, reject) =>
@@ -93,27 +135,44 @@ Page({
             fail: reject,
           }),
       );
+      if (locationSequence !== this.locationSequence || this.wasHidden || this.pageClosed) return;
       this.setData({
         nearbyMode: true,
+        locationPending: false,
         latitude: location.latitude,
         longitude: location.longitude,
       });
+      searchStarted = true;
       await this.refreshStores();
     } catch {
-      this.setData({ errorMessage: '无法获取位置，请检查微信定位权限。' });
+      if (locationSequence !== this.locationSequence || this.wasHidden || this.pageClosed) return;
+      this.setData({ locationPending: false, errorMessage: '无法获取位置，请检查微信定位权限。' });
     } finally {
-      this.setData({ loading: false });
+      if (
+        !searchStarted &&
+        locationSequence === this.locationSequence &&
+        !this.wasHidden &&
+        !this.pageClosed
+      )
+        this.setData({ loading: false });
     }
   },
 
   async disableNearby() {
-    this.setData({ nearbyMode: false, latitude: null, longitude: null });
+    if (this.wasHidden || this.pageClosed) return;
+    this.locationSequence++;
+    this.setData({ nearbyMode: false, locationPending: false, latitude: null, longitude: null });
     await this.refreshStores();
   },
 
   async refreshStores() {
+    if (this.wasHidden || this.pageClosed) return;
+    const sequence = ++this.requestSequence;
+    // An explicit new search supersedes a pending location permission callback.
+    this.locationSequence++;
     this.setData({
       loading: true,
+      locationPending: false,
       storeStatus: 'loading',
       storeCountLabel: storeCountLabel('loading', 0),
       errorMessage: '',
@@ -130,8 +189,10 @@ Page({
         longitude: this.data.nearbyMode ? (this.data.longitude ?? undefined) : undefined,
         radiusKm: this.data.nearbyMode ? 50 : undefined,
       });
+      if (sequence !== this.requestSequence || this.wasHidden || this.pageClosed) return;
       this.applyStores(stores);
     } catch {
+      if (sequence !== this.requestSequence || this.wasHidden || this.pageClosed) return;
       this.setData({
         stores: [],
         markers: [],
@@ -140,7 +201,8 @@ Page({
         errorMessage: '门店搜索失败，请稍后重试。',
       });
     } finally {
-      this.setData({ loading: false });
+      if (sequence === this.requestSequence && !this.wasHidden && !this.pageClosed)
+        this.setData({ loading: false });
     }
   },
 
@@ -185,7 +247,13 @@ Page({
 
   openStore(event: WechatMiniprogram.TouchEvent) {
     const id = String(event.currentTarget.dataset.id ?? '');
-    if (id)
+    if (
+      !this.wasHidden &&
+      !this.pageClosed &&
+      !this.data.loading &&
+      this.data.storeStatus === 'ready' &&
+      this.data.stores.some((store) => store.id === id)
+    )
       void wx.navigateTo({ url: `/pages/store-detail/store-detail?id=${encodeURIComponent(id)}` });
   },
 });

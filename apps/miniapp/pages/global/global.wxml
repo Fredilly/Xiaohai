@@ -25,7 +25,8 @@
       <picker mode="selector" range="{{regionNames}}" value="{{selectedRegionIndex}}" bindchange="onRegionChange">
         <view class="filter-pill">区域：{{regionNames[selectedRegionIndex]}}</view>
       </picker>
-      <button wx:if="{{!nearbyMode}}" class="filter-pill button-pill" size="mini" bindtap="useNearby">附近门店</button>
+      <button wx:if="{{locationPending}}" class="filter-pill button-pill" size="mini" bindtap="disableNearby">取消定位</button>
+      <button wx:elif="{{!nearbyMode}}" class="filter-pill button-pill" size="mini" bindtap="useNearby">附近门店</button>
       <button wx:else class="filter-pill button-pill active" size="mini" bindtap="disableNearby">退出附近</button>
       <button wx:if="{{query}}" class="filter-pill button-pill" size="mini" bindtap="clearSearch">清空</button>
     </view>
