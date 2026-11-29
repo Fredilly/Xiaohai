@@ -10,6 +10,8 @@ x-production-logging: &production-logging
 
 services:
   postgres:
+    # No default services: a bare `docker compose up` must not initiate cutover.
+    profiles: [cutover-approved]
     image: postgres:17-alpine
     restart: unless-stopped
     mem_limit: ${PRODUCTION_POSTGRES_MEM_LIMIT:?Reviewed PostgreSQL cap required}
@@ -26,6 +28,7 @@ services:
       retries: 10
     networks: [data]
   redis:
+    profiles: [cutover-approved]
     image: redis:7.4-alpine
     command: ['redis-server', '--appendonly', 'yes']
     restart: unless-stopped
@@ -35,6 +38,7 @@ services:
       - production_redis_data:/data
     networks: [data]
   api:
+    profiles: [cutover-approved]
     image: ghcr.io/fredilly/xiaohai-api:${API_REVISION:?Reviewed SHA required}@${API_IMAGE_DIGEST:?Immutable digest required}
     restart: unless-stopped
     mem_limit: ${PRODUCTION_API_MEM_LIMIT:?Reviewed API cap required}
@@ -47,7 +51,8 @@ services:
         condition: service_started
     networks: [data, outbound, edge]
   worker:
-    # Start only after separately confirming background jobs/provider policy.
+    # Separate, explicit opt-in after verifying background jobs/provider policy.
+    # The cutover-approved profile alone does not start this service.
     profiles: [worker-approved]
     image: ghcr.io/fredilly/xiaohai-worker:${API_REVISION:?Reviewed SHA required}@${WORKER_IMAGE_DIGEST:?Immutable digest required}
     restart: unless-stopped
@@ -61,6 +66,7 @@ services:
         condition: service_started
     networks: [data, outbound]
   web:
+    profiles: [cutover-approved]
     image: ghcr.io/fredilly/xiaohai-production-web:${WEB_REVISION:?Reviewed SHA required}@${WEB_IMAGE_DIGEST:?Immutable digest required}
     restart: unless-stopped
     mem_limit: ${PRODUCTION_WEB_MEM_LIMIT:?Reviewed Web cap required}
@@ -69,6 +75,7 @@ services:
       - ./Caddyfile.production-cohost-web:/etc/caddy/Caddyfile:ro
     networks: [edge]
   edge:
+    profiles: [cutover-approved]
     image: caddy:2-alpine
     restart: unless-stopped
     mem_limit: ${PRODUCTION_EDGE_MEM_LIMIT:?Reviewed edge cap required}

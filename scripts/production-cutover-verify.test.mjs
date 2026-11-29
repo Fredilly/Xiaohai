@@ -29,6 +29,8 @@ test('operator verifier validates Compose and Caddy without service actions', ()
     ],
   );
   assert.ok(calls.every(([, args]) => !args.includes('up') && !args.includes('down')));
+  assert.deepEqual(calls[0][1].slice(0, 3), ['compose', '--profile', 'cutover-approved']);
+  assert.equal(calls[0][1].includes('worker-approved'), false);
 });
 
 test('operator verifier never auto-pulls a missing Caddy image', () => {

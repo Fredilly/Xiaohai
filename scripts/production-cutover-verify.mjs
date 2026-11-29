@@ -15,7 +15,17 @@ export function checkCommands({ run, mode, flags }) {
   if (mode !== 0o600) return ['production.env must have owner-only permissions (0600)'];
   if (flags.length) return flags;
   if (
-    run('docker', ['compose', '--env-file', envFile, '-f', composeFile, 'config', '--quiet']) !== 0
+    run('docker', [
+      'compose',
+      '--profile',
+      'cutover-approved',
+      '--env-file',
+      envFile,
+      '-f',
+      composeFile,
+      'config',
+      '--quiet',
+    ]) !== 0
   )
     return ['Docker Compose config check failed (details suppressed)'];
   if (run('caddy', ['version']) === 0) {

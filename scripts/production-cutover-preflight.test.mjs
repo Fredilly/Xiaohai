@@ -119,6 +119,19 @@ test('cold cutover owns one TLS ingress and isolates all persistent data from St
   assert.match(active, /production_postgres_data:\/var\/lib\/postgresql\/data/u);
   assert.match(active, /production_redis_data:\/data/u);
   assert.match(active, /profiles: \[worker-approved\]/u);
+  // All five core services must require an explicit cutover profile; no
+  // default service may bring up even an empty production database/volume.
+  const serviceBlock = active.split('\nservices:\n')[1].split('\nnetworks:\n')[0];
+  const entries = [
+    ...serviceBlock.matchAll(
+      /^  (postgres|redis|api|worker|web|edge):\n([\s\S]*?)(?=^  [a-z]+:|$)/gmu,
+    ),
+  ];
+  assert.equal(entries.length, 6);
+  for (const [name, body] of entries.map((entry) => [entry[1], entry[2]])) {
+    const profiles = body.match(/^    profiles: \[([^\]]+)\]/mu)?.[1]?.split(', ');
+    assert.deepEqual(profiles, [name === 'worker' ? 'worker-approved' : 'cutover-approved'], name);
+  }
   assert.match(caddy, /api\.pamboo\.asia/u);
   assert.match(caddy, /store\.pamboo\.asia/u);
   assert.match(caddy, /admin\.pamboo\.asia/u);
