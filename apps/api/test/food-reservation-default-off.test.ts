@@ -15,4 +15,22 @@ describe('food reservation default-deny boundary', () => {
     });
     expect(transaction).not.toHaveBeenCalled();
   });
+
+  it('refuses reserve, release and sale inside a caller transaction while disabled', async () => {
+    const query = vi.fn();
+    const transaction = { select: query, execute: query, update: query, insert: query };
+    const service = new FoodReservationService(
+      {} as ConstructorParameters<typeof FoodReservationService>[0],
+    );
+    await expect(
+      service.reserveInTransaction(transaction as never, 'order-item', 'store'),
+    ).rejects.toMatchObject({ code: 'WRITES_DISABLED' });
+    await expect(
+      service.releaseInTransaction(transaction as never, 'order-item', 'store', 'REFUND'),
+    ).rejects.toMatchObject({ code: 'WRITES_DISABLED' });
+    await expect(
+      service.sellInTransaction(transaction as never, 'order-item', 'store', 'staff'),
+    ).rejects.toMatchObject({ code: 'WRITES_DISABLED' });
+    expect(query).not.toHaveBeenCalled();
+  });
 });
