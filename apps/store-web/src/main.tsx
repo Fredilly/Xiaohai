@@ -6,7 +6,7 @@ import type { StaffStore } from '@xiaohai/contracts/stores';
 import './styles.css';
 import { getStaffMe, loginStaff } from './staff-auth';
 import { loadStaffStores } from './stores-api';
-import { visibleStoreModules } from './mock-data';
+import { resolveStoreRoute } from './store-route';
 import { BookSearchPanel } from './book-search-panel';
 import { StoreCatalogPanel } from './store-catalog-panel';
 import { CatalogCorrectionPanel } from './catalog-correction-panel';
@@ -16,6 +16,7 @@ import { FulfillmentPanel } from './fulfillment-panel';
 import { OperationsPanel } from './operations-panel';
 import { DashboardPanel } from './dashboard-panel';
 import { MeipingReviewPanel } from './meiping-review-panel';
+import { RouteAccessNotice } from './route-access-notice';
 
 const tokenKey = 'staff_session_token';
 const selectedStoreKey = 'staff_selected_store_id';
@@ -116,12 +117,8 @@ function Shell({
     };
   }, [token]);
 
-  const visibleModules = useMemo(() => visibleStoreModules(me.permissions), [me.permissions]);
-  const module = useMemo(
-    () => visibleModules.find((item) => item.key === active) ?? visibleModules[0]!,
-    [active, visibleModules],
-  );
-  const current = visibleModules.some((item) => item.key === active) ? active : module.key;
+  const route = useMemo(() => resolveStoreRoute(active, me.permissions), [active, me.permissions]);
+  const { current, deniedModule, module, visibleModules } = route;
   const currentStore = stores.find((store) => store.id === storeId) ?? null;
 
   const chooseStore = (nextStoreId: string) => {
@@ -179,6 +176,7 @@ function Shell({
           </div>
         </header>
         {storeStatus && <p className="store-status">{storeStatus}</p>}
+        {deniedModule && <RouteAccessNotice module={deniedModule} />}
         {current === 'dashboard' ? (
           <DashboardPanel token={token} me={me} currentStore={currentStore} />
         ) : current === 'books' ? (
