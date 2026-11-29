@@ -32,6 +32,14 @@
         <view class="picker-row">{{stores[storeIndex].name}} <text>›</text></view>
       </picker>
       <text wx:else class="muted">当前没有匹配的履约门店</text>
+      <view class="store-search-row">
+        <input aria-label="搜索履约门店" placeholder="输入门店名称搜索" maxlength="120" value="{{storeSearchText}}" disabled="{{creating || orderAttempted}}" bindinput="onStoreSearchInput" confirm-type="search" bindconfirm="searchStoreChoices" />
+        <button size="mini" disabled="{{creating || orderAttempted || storeSearching}}" loading="{{storeSearching}}" bindtap="searchStoreChoices">找门店</button>
+      </view>
+      <text wx:if="{{storeSearchError}}" class="demo-note">{{storeSearchError}}</text>
+      <view wx:if="{{storeSearchResults.length}}" class="store-search-results">
+        <button wx:for="{{storeSearchResults}}" wx:key="id" class="store-search-result" size="mini" data-id="{{item.id}}" disabled="{{creating || orderAttempted}}" bindtap="selectStoreSearchResult">{{item.name}} · {{item.city}}</button>
+      </view>
     </view>
 
     <view wx:if="{{method === 'DELIVERY'}}" class="section card">

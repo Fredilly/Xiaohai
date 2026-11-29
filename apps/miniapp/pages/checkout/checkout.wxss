@@ -29,6 +29,37 @@
   background: #f7f7f5;
 }
 
+.store-search-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+
+.store-search-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 18rpx;
+  border: 1rpx solid #e7e0d4;
+  border-radius: 14rpx;
+  background: #f7f7f5;
+}
+
+.store-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  margin-top: 14rpx;
+}
+
+.store-search-result {
+  margin: 0;
+  text-align: left;
+  background: #ffffff;
+  border: 1rpx solid #dce7de;
+  color: #315d45;
+}
+
 .money-row {
   display: flex;
   justify-content: space-between;

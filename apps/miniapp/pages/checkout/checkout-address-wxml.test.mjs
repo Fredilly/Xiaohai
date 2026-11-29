@@ -12,4 +12,11 @@ describe('Checkout delivery address recovery', () => {
     expect(template).toContain('wx:elif="{{orderAttempted}}" bindtap="openOrders"');
     expect(template).toContain('wx:if="{{needsLogin}}" bindtap="goToLogin"');
   });
+
+  it('offers an explicit store search to reach stores beyond the first listing page', () => {
+    expect(template).toContain('bindinput="onStoreSearchInput"');
+    expect(template).toContain('bindtap="searchStoreChoices"');
+    expect(template).toContain('bindtap="selectStoreSearchResult"');
+    expect(template).toContain('disabled="{{creating || orderAttempted}}"');
+  });
 });

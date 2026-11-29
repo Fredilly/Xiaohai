@@ -10,6 +10,7 @@ import { getStore, listStores } from '../../services/stores';
 import { consumerToken } from '../../services/consumer-session';
 
 type PickerEvent = { detail: { value: string } };
+type TextInputEvent = { detail: { value?: string } };
 type MethodEvent = { currentTarget: { dataset: { method?: FulfillmentMethod } } };
 type SubmittedCheckout = {
   method: FulfillmentMethod;
@@ -36,6 +37,7 @@ function matchingQuote(quote: FulfillmentQuote, method: FulfillmentMethod, store
 Page({
   quoteSequence: 0,
   loadSequence: 0,
+  storeSearchSequence: 0,
   loadedSession: '',
   orderAttemptSession: '',
   attemptedContext: null as SubmittedCheckout | null,
@@ -47,6 +49,10 @@ Page({
   data: {
     addresses: [] as Address[],
     stores: [] as PublicStore[],
+    storeSearchText: '',
+    storeSearchResults: [] as PublicStore[],
+    storeSearching: false,
+    storeSearchError: '',
     addressIndex: 0,
     storeIndex: 0,
     addressId: '',
@@ -84,9 +90,18 @@ Page({
     this.wasHidden = true;
     this.loadSequence++;
     this.quoteSequence++;
+    this.storeSearchSequence++;
     this.loadedSession = '';
     this.reloadOnShow = true;
-    this.setData({ addresses: [], stores: [], quote: null, quoting: false });
+    this.setData({
+      addresses: [],
+      stores: [],
+      quote: null,
+      quoting: false,
+      storeSearchResults: [],
+      storeSearching: false,
+      storeSearchError: '',
+    });
   },
   onShow() {
     if (this.pageClosed || this.invalidStoreContext) return;
@@ -115,8 +130,15 @@ Page({
     this.wasHidden = true;
     this.loadSequence++;
     this.quoteSequence++;
+    this.storeSearchSequence++;
     this.loadedSession = '';
-    this.setData({ addresses: [], stores: [], quote: null, createdOrderId: '' });
+    this.setData({
+      addresses: [],
+      stores: [],
+      quote: null,
+      createdOrderId: '',
+      storeSearchResults: [],
+    });
   },
 
   async load() {
@@ -124,10 +146,15 @@ Page({
     const sequence = ++this.loadSequence;
     const session = consumerToken();
     this.quoteSequence++;
+    this.storeSearchSequence++;
     this.loadedSession = '';
     this.setData({
       addresses: [],
       stores: [],
+      storeSearchText: '',
+      storeSearchResults: [],
+      storeSearching: false,
+      storeSearchError: '',
       quote: null,
       loading: true,
       quoting: false,
@@ -229,6 +256,95 @@ Page({
     const storeIndex = Number(event.detail.value);
     const storeId = this.data.stores[storeIndex]?.id ?? '';
     this.setData({ storeIndex, storeId, requestedStoreId: storeId, quote: null, errorMessage: '' });
+    void this.preview();
+  },
+
+  onStoreSearchInput(event: TextInputEvent) {
+    if (this.wasHidden || this.pageClosed || this.data.creating || this.data.orderAttempted) return;
+    this.storeSearchSequence++;
+    this.setData({
+      storeSearchText: String(event.detail.value ?? '').slice(0, 120),
+      storeSearchResults: [],
+      storeSearching: false,
+      storeSearchError: '',
+    });
+  },
+
+  async searchStoreChoices() {
+    if (
+      this.wasHidden ||
+      this.pageClosed ||
+      this.data.loading ||
+      this.data.creating ||
+      this.data.orderAttempted ||
+      this.invalidStoreContext
+    )
+      return;
+    const session = consumerToken();
+    if (!session || session !== this.loadedSession) {
+      this.setData({
+        storeSearchResults: [],
+        storeSearchError: '登录状态已变化，请重新进入结算。',
+      });
+      return;
+    }
+    const query = this.data.storeSearchText.trim();
+    if (query.length < 2) {
+      this.setData({ storeSearchResults: [], storeSearchError: '请至少输入两个字搜索门店。' });
+      return;
+    }
+    const sequence = ++this.storeSearchSequence;
+    this.setData({ storeSearchResults: [], storeSearching: true, storeSearchError: '' });
+    try {
+      const results = await listStores({ q: query, limit: 50 });
+      if (sequence !== this.storeSearchSequence || this.wasHidden || this.pageClosed) return;
+      if (consumerToken() !== session || this.loadedSession !== session) return;
+      if (
+        !Array.isArray(results) ||
+        results.some((store) => !uuidPattern.test(store.id) || typeof store.name !== 'string')
+      )
+        throw new Error('INVALID_STORE_SEARCH_RESULTS');
+      this.setData({ storeSearchResults: results });
+    } catch {
+      if (sequence !== this.storeSearchSequence || this.wasHidden || this.pageClosed) return;
+      this.setData({ storeSearchResults: [], storeSearchError: '门店搜索失败，请重试。' });
+    } finally {
+      if (sequence === this.storeSearchSequence && !this.wasHidden && !this.pageClosed)
+        this.setData({ storeSearching: false });
+    }
+  },
+
+  selectStoreSearchResult(event: WechatMiniprogram.TouchEvent) {
+    if (
+      this.wasHidden ||
+      this.pageClosed ||
+      this.data.loading ||
+      this.data.creating ||
+      this.data.orderAttempted ||
+      this.data.storeSearching ||
+      this.invalidStoreContext ||
+      !this.loadedSession ||
+      consumerToken() !== this.loadedSession
+    )
+      return;
+    const id = String(event.currentTarget.dataset.id ?? '');
+    const selected = this.data.storeSearchResults.find((item) => item.id === id);
+    if (!selected || !uuidPattern.test(id)) return;
+    this.storeSearchSequence++;
+    const stores = this.data.stores.some((item) => item.id === id)
+      ? this.data.stores
+      : [...this.data.stores, selected];
+    this.setData({
+      stores,
+      storeIndex: stores.findIndex((item) => item.id === id),
+      storeId: id,
+      requestedStoreId: id,
+      quote: null,
+      storeSearchResults: [],
+      storeSearchText: '',
+      storeSearchError: '',
+      errorMessage: '',
+    });
     void this.preview();
   },
 
@@ -356,7 +472,15 @@ Page({
       this.attemptedContext = context;
     }
     this.orderAttemptSession = session;
-    this.setData({ creating: true, orderAttempted: true, errorMessage: '' });
+    this.storeSearchSequence++;
+    this.setData({
+      creating: true,
+      orderAttempted: true,
+      errorMessage: '',
+      storeSearchResults: [],
+      storeSearching: false,
+      storeSearchError: '',
+    });
     try {
       const result = await createFulfillmentOrder(
         context.method,

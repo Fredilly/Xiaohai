@@ -33,6 +33,7 @@ const priced = {
 type CheckoutPage = {
   quoteSequence: number;
   loadSequence: number;
+  storeSearchSequence: number;
   loadedSession: string;
   orderAttemptSession: string;
   attemptedContext: unknown;
@@ -55,6 +56,10 @@ type CheckoutPage = {
     errorMessage: string;
     addresses: unknown[];
     stores: unknown[];
+    storeSearchText: string;
+    storeSearchResults: Array<{ id: string; name: string }>;
+    storeSearching: boolean;
+    storeSearchError: string;
   };
   setData(changes: Record<string, unknown>): void;
   onLoad(query: Record<string, string | undefined>): void;
@@ -64,6 +69,9 @@ type CheckoutPage = {
   onUnload(): void;
   create(): Promise<void>;
   preview(): Promise<void>;
+  onStoreSearchInput(event: { detail: { value?: string } }): void;
+  searchStoreChoices(): Promise<void>;
+  selectStoreSearchResult(event: WechatMiniprogram.TouchEvent): void;
   goToAddress(): void;
 };
 
@@ -91,6 +99,7 @@ function page(): CheckoutPage {
     ...definition,
     quoteSequence: 0,
     loadSequence: 0,
+    storeSearchSequence: 0,
     loadedSession: 'account-a',
     orderAttemptSession: '',
     attemptedContext: null,
@@ -131,6 +140,102 @@ function pending<T>() {
 }
 
 describe('Checkout order submission lifecycle and account isolation', () => {
+  it('searches beyond the initial store list without changing the quote until explicit selection', async () => {
+    const otherStore = '22222222-2222-4222-8222-222222222222';
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+
+    stores.mockResolvedValueOnce([{ id: otherStore, name: '其他城市门店', city: '成都' }] as never);
+    current.onStoreSearchInput({ detail: { value: '其他城市' } });
+    await current.searchStoreChoices();
+    expect(stores).toHaveBeenLastCalledWith({ q: '其他城市', limit: 50 });
+    expect(current.data.storeSearchResults).toHaveLength(1);
+    expect(current.data.storeId).toBe('store-a');
+    expect(quote).toHaveBeenCalledTimes(1);
+
+    quote.mockResolvedValueOnce({
+      ...priced,
+      store: { id: otherStore, name: '其他城市门店' },
+      subtotalMinor: 2100,
+      totalMinor: 2100,
+    } as never);
+    current.selectStoreSearchResult({ currentTarget: { dataset: { id: otherStore } } } as never);
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe(otherStore));
+    expect(current.data.storeId).toBe(otherStore);
+    expect(current.data.requestedStoreId).toBe(otherStore);
+    expect(current.data.storeSearchResults).toEqual([]);
+    expect(quote).toHaveBeenLastCalledWith('PICKUP', otherStore, undefined);
+  });
+
+  it('discards stale store-search replies after the input changes', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    const old = pending<Awaited<ReturnType<typeof listStores>>>();
+    stores.mockReturnValueOnce(old.promise);
+    current.onStoreSearchInput({ detail: { value: '东门' } });
+    const first = current.searchStoreChoices();
+    current.onStoreSearchInput({ detail: { value: '南门' } });
+    stores.mockResolvedValueOnce([
+      { id: '22222222-2222-4222-8222-222222222222', name: '南门' },
+    ] as never);
+    await current.searchStoreChoices();
+    old.resolve([{ id: '33333333-3333-4333-8333-333333333333', name: '东门' }] as never);
+    await first;
+    expect(current.data.storeSearchResults).toMatchObject([{ name: '南门' }]);
+    expect(current.data.storeId).toBe('store-a');
+    expect(quote).toHaveBeenCalledTimes(1);
+  });
+
+  it('never displays a store search reply from an old consumer session', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    const delayed = pending<Awaited<ReturnType<typeof listStores>>>();
+    stores.mockReturnValueOnce(delayed.promise);
+    current.onStoreSearchInput({ detail: { value: '另外门店' } });
+    const searching = current.searchStoreChoices();
+    token.mockReturnValue('account-b');
+    delayed.resolve([{ id: '22222222-2222-4222-8222-222222222222', name: '另外门店' }] as never);
+    await searching;
+    expect(current.data.storeSearchResults).toEqual([]);
+    expect(current.data.storeId).toBe('store-a');
+    expect(quote).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates an outstanding store search before submitting the frozen order', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    const delayed = pending<Awaited<ReturnType<typeof listStores>>>();
+    stores.mockReturnValueOnce(delayed.promise);
+    current.onStoreSearchInput({ detail: { value: '别的门店' } });
+    const searching = current.searchStoreChoices();
+    await current.create();
+    delayed.resolve([{ id: '22222222-2222-4222-8222-222222222222', name: '别的门店' }] as never);
+    await searching;
+    expect(current.data.storeSearchResults).toEqual([]);
+    expect(current.data.storeId).toBe('store-a');
+    expect(current.data.orderAttempted).toBe(true);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('rejects malformed store search data and freezes searches after an order attempt', async () => {
+    const current = page();
+    current.onLoad({});
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe('store-a'));
+    stores.mockResolvedValueOnce([{ id: 'not-a-uuid', name: '错误结果' }] as never);
+    current.onStoreSearchInput({ detail: { value: '错误结果' } });
+    await current.searchStoreChoices();
+    expect(current.data.storeSearchError).toContain('失败');
+    expect(current.data.storeSearchResults).toEqual([]);
+    current.data.orderAttempted = true;
+    current.onStoreSearchInput({ detail: { value: '其他门店' } });
+    await current.searchStoreChoices();
+    expect(stores).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a linked store selected instead of silently switching checkout to the first store', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     stores.mockResolvedValueOnce([
