@@ -7,6 +7,7 @@ import {
   StoryApiError,
 } from '../../services/story';
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicAiCreationEnabled } from '../../config';
 
 type InputEvent = {
   detail: { value?: string };
@@ -30,6 +31,7 @@ Page({
   pageClosed: false,
   workSession: '',
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     workId: '',
     work: null as StoryWork | null,
     versions: [] as StoryVersion[],
@@ -149,6 +151,7 @@ Page({
   },
 
   async generate(event: WechatMiniprogram.TouchEvent) {
+    if (!isPublicAiCreationEnabled()) return;
     const workId = this.data.workId;
     const session = this.workSession;
     if (
@@ -299,6 +302,7 @@ Page({
 
   createPictureBook() {
     if (
+      !isPublicAiCreationEnabled() ||
       !this.data.latestBodyId ||
       !this.data.work ||
       !this.workSession ||
@@ -312,6 +316,7 @@ Page({
   },
   createAnimation() {
     if (
+      !isPublicAiCreationEnabled() ||
       !this.data.latestBodyId ||
       !this.data.work ||
       !this.workSession ||

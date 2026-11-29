@@ -1,5 +1,6 @@
 import { createStoryWork, StoryApiError } from '../../services/story';
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicAiCreationEnabled } from '../../config';
 
 type InputEvent = {
   currentTarget: { dataset: { field?: string } };
@@ -12,6 +13,7 @@ Page({
   pageClosed: false,
   navigating: false,
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     isLoggedIn: false,
     title: '',
     idea: '',
@@ -88,6 +90,7 @@ Page({
 
   async submit() {
     if (
+      !isPublicAiCreationEnabled() ||
       this.pageClosed ||
       this.data.loading ||
       this.data.creationUnknown ||

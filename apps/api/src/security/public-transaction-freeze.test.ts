@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
-import { registerPublicTransactionFreeze } from './public-transaction-freeze.js';
+import { registerPublicLaunchWriteFreeze } from './public-transaction-freeze.js';
 
 const consumerWrites = [
   ['POST', '/api/v1/commerce/cart/items'],
@@ -9,18 +9,39 @@ const consumerWrites = [
   ['POST', '/api/v1/fulfillment/orders'],
   ['POST', '/api/v1/rentals'],
   ['POST', '/api/v1/payments/wechat'],
+  ['POST', '/api/v1/staff/ai/jobs'],
+  ['POST', '/api/v1/staff/ai/jobs/any-id/retry'],
+  ['POST', '/api/v1/ai/story/works'],
+  ['POST', '/api/v1/ai/story/works/any-id/generate'],
+  ['POST', '/api/v1/ai/picture-books'],
+  ['POST', '/api/v1/ai/picture-books/any-id/generate'],
+  ['PATCH', '/api/v1/ai/picture-books/any-id/characters/any-character'],
+  ['POST', '/api/v1/ai/picture-books/any-id/pages/any-page/illustrations'],
+  ['POST', '/api/v1/ai/animations'],
+  ['POST', '/api/v1/ai/animations/any-id/compositions'],
 ] as const;
 
 function fixture(environment: string) {
   const app = Fastify({ logger: false });
   const write = vi.fn(() => ({ written: true }));
-  registerPublicTransactionFreeze(app, environment);
+  registerPublicLaunchWriteFreeze(app, environment);
   for (const [method, url] of consumerWrites) {
-    app.route({ method, url: url.replace('/any-id', '/:id'), handler: write });
+    app.route({
+      method,
+      url: url
+        .replace('/any-id', '/:id')
+        .replace('/any-character', '/:characterId')
+        .replace('/any-page', '/:pageId'),
+      handler: write,
+    });
   }
   app.get('/api/v1/catalog/products', () => ({ products: [] }));
   app.get('/api/v1/commerce/orders', () => ({ orders: [] }));
   app.post('/api/v1/fulfillment/quote', () => ({ quote: true }));
+  app.get('/api/v1/ai/story/works', () => ({ works: [] }));
+  app.get('/api/v1/ai/picture-books', () => ({ pictureBooks: [] }));
+  app.get('/api/v1/ai/animations', () => ({ animations: [] }));
+  app.post('/api/v1/staff/ai/jobs/:id/cancel', () => ({ cancelled: true }));
   return { app, write };
 }
 
@@ -45,6 +66,10 @@ describe('production launch transaction freeze', () => {
         ['GET', '/api/v1/catalog/products'],
         ['GET', '/api/v1/commerce/orders'],
         ['POST', '/api/v1/fulfillment/quote'],
+        ['GET', '/api/v1/ai/story/works'],
+        ['GET', '/api/v1/ai/picture-books'],
+        ['GET', '/api/v1/ai/animations'],
+        ['POST', '/api/v1/staff/ai/jobs/any-id/cancel'],
       ] as const) {
         const response = await app.inject({
           method,

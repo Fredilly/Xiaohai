@@ -8,7 +8,7 @@ import type {
   StoryWork,
   StoryWorkDetail,
 } from '@xiaohai/contracts/story';
-import { getApiBaseUrl } from '../config';
+import { getApiBaseUrl, isPublicAiCreationEnabled } from '../config';
 
 const token = consumerToken;
 
@@ -19,6 +19,7 @@ export class StoryApiError extends Error {
 }
 
 async function request<T>(path: string, method: 'GET' | 'POST' = 'GET', data?: object): Promise<T> {
+  if (method !== 'GET' && !isPublicAiCreationEnabled()) throw new StoryApiError(503);
   const sessionToken = token();
 
   const response = await new Promise<WechatMiniprogram.RequestSuccessCallbackResult>(

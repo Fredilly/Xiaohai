@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 
-// The launch edition exposes catalog and inventory reads, but cannot accept
-// consumer orders, payments or rental reservations until those workflows are
-// separately approved. The guard is server-side so old Mini Program builds and
-// direct API callers cannot bypass the hidden release UI.
+// The launch edition exposes catalog, inventory and saved AI-work reads, but
+// cannot accept transactions or new AI writes until those workflows are
+// separately approved. The server guard protects old Mini Program builds and
+// direct API callers that bypass the frozen release UI.
 const frozenConsumerWrites = new Set([
   'POST /api/v1/commerce/cart/items',
   'PUT /api/v1/commerce/cart/items/:id',
@@ -11,19 +11,23 @@ const frozenConsumerWrites = new Set([
   'POST /api/v1/fulfillment/orders',
   'POST /api/v1/rentals',
   'POST /api/v1/payments/wechat',
+  'POST /api/v1/staff/ai/jobs',
+  'POST /api/v1/staff/ai/jobs/:id/retry',
 ]);
 
-export function registerPublicTransactionFreeze(app: FastifyInstance, environment: string) {
+export function registerPublicLaunchWriteFreeze(app: FastifyInstance, environment: string) {
   if (environment !== 'production') return;
   app.addHook('onRequest', (request, reply, done) => {
     const route = request.routeOptions.url;
-    if (!route || !frozenConsumerWrites.has(`${request.method} ${route}`)) {
+    const isDeferredAiWrite =
+      route?.startsWith('/api/v1/ai/') && (request.method === 'POST' || request.method === 'PATCH');
+    if (!route || (!isDeferredAiWrite && !frozenConsumerWrites.has(`${request.method} ${route}`))) {
       done();
       return;
     }
     request.log.warn(
-      { requestId: request.id, route, event: 'PUBLIC_TRANSACTION_FROZEN' },
-      'Consumer transaction rejected in launch edition',
+      { requestId: request.id, route, event: 'PUBLIC_LAUNCH_WRITE_FROZEN' },
+      'Deferred launch write rejected',
     );
     void reply
       .status(503)
@@ -31,7 +35,7 @@ export function registerPublicTransactionFreeze(app: FastifyInstance, environmen
       .send({
         error: {
           code: 'FEATURE_DISABLED',
-          message: 'Online transactions are not available yet',
+          message: 'This feature is not available in the launch edition',
           requestId: request.id,
         },
       });
