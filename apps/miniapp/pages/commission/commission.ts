@@ -1,4 +1,5 @@
 import { consumerToken, storedConsumerId } from '../../services/consumer-session';
+import { isPublicTransactionEnabled } from '../../config';
 import {
   createReferralLink,
   createWithdrawal,
@@ -41,6 +42,7 @@ Page({
     }>,
     amountYuan: '',
     pendingWithdrawal: false,
+    withdrawalEnabled: isPublicTransactionEnabled(),
   },
   onShow() {
     // WeChat Page custom methods are typed dynamically by miniprogram-api-typings.
@@ -201,6 +203,10 @@ Page({
     this.setData({ amountYuan: event.detail.value });
   },
   async withdraw() {
+    if (!isPublicTransactionEnabled()) {
+      this.setData({ error: '首发正式版暂不开放提现申请，可继续查看佣金和历史提现记录。' });
+      return;
+    }
     if (!canUseCommissionActions(this.data.accountStatus)) return;
     const userId = this.accountUserId as string;
     const session = this.accountSession as string;

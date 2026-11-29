@@ -6,10 +6,12 @@ import {
   type PaymentStatus,
 } from '@xiaohai/contracts/payments';
 import { displayStatus, money } from './display';
+import { launchFinancialWritesEnabled } from './launch-write-availability';
 
 const configuredBase: unknown = import.meta.env.VITE_API_BASE_URL;
 const base = typeof configuredBase === 'string' ? configuredBase : '';
 export function PaymentsManager({ token }: { token: string }) {
+  const writesEnabled = launchFinancialWritesEnabled();
   const [rows, setRows] = useState<PaymentStatus[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,6 +32,7 @@ export function PaymentsManager({ token }: { token: string }) {
     void load().catch(() => setMessage('无法读取支付记录，请检查权限或稍后重试。'));
   }, [token]);
   async function act(id: string, refund: boolean) {
+    if (!writesEnabled) return;
     if (
       !window.confirm(
         refund
@@ -60,6 +63,7 @@ export function PaymentsManager({ token }: { token: string }) {
     <section className="panel">
       <h2>支付与整单退款</h2>
       <p>显示最近 100 笔支付记录。退款和对账操作会保留审计记录。</p>
+      {!writesEnabled && <p role="note">首发正式版仅开放支付记录查询，退款与对账操作暂未开放。</p>}
       <p role="status">{message}</p>
       <button disabled={busy} onClick={() => void load().catch(() => setMessage('刷新失败'))}>
         刷新
@@ -86,15 +90,19 @@ export function PaymentsManager({ token }: { token: string }) {
                   {row.reviewRequired && ' · 需人工处理'}
                 </td>
                 <td className="row-actions">
-                  <button disabled={busy} onClick={() => void act(row.id, false)}>
-                    查询微信并对账
-                  </button>
-                  <button
-                    disabled={busy || row.status !== 'SUCCEEDED'}
-                    onClick={() => void act(row.id, true)}
-                  >
-                    整单退款
-                  </button>
+                  {writesEnabled && (
+                    <>
+                      <button disabled={busy} onClick={() => void act(row.id, false)}>
+                        查询微信并对账
+                      </button>
+                      <button
+                        disabled={busy || row.status !== 'SUCCEEDED'}
+                        onClick={() => void act(row.id, true)}
+                      >
+                        整单退款
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}

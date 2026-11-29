@@ -8,8 +8,10 @@ import {
   type CommissionOverview,
 } from './commission-api';
 import { displayStatus, money } from './display';
+import { launchFinancialWritesEnabled } from './launch-write-availability';
 
 export function CommissionManager({ token }: { token: string }) {
+  const writesEnabled = launchFinancialWritesEnabled();
   const [data, setData] = useState<CommissionOverview>({
     rules: [],
     earnings: [],
@@ -28,6 +30,7 @@ export function CommissionManager({ token }: { token: string }) {
   }, [token]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!writesEnabled) return;
     const form = new FormData(event.currentTarget);
     const name = form.get('name');
     const effectiveFrom = form.get('effectiveFrom');
@@ -49,26 +52,31 @@ export function CommissionManager({ token }: { token: string }) {
     <section className="panel">
       <h2>佣金与提现</h2>
       <p className="muted">查看佣金规则、待审核提现与冻结记录。</p>
+      {!writesEnabled && (
+        <p role="note">首发正式版仅开放佣金记录查询，规则变更、提现审核和结算暂未开放。</p>
+      )}
       <p>{message}</p>
-      <form onSubmit={(e) => void submit(e)}>
-        <label>
-          规则名称
-          <input name="name" required />
-        </label>
-        <label>
-          比例（基点）
-          <input name="rateBasisPoints" type="number" min="0" max="10000" required />
-        </label>
-        <label>
-          冻结天数
-          <input name="freezeDays" type="number" min="0" max="365" required />
-        </label>
-        <label>
-          生效时间
-          <input name="effectiveFrom" type="datetime-local" required />
-        </label>
-        <button>创建草稿</button>
-      </form>
+      {writesEnabled && (
+        <form onSubmit={(e) => void submit(e)}>
+          <label>
+            规则名称
+            <input name="name" required />
+          </label>
+          <label>
+            比例（基点）
+            <input name="rateBasisPoints" type="number" min="0" max="10000" required />
+          </label>
+          <label>
+            冻结天数
+            <input name="freezeDays" type="number" min="0" max="365" required />
+          </label>
+          <label>
+            生效时间
+            <input name="effectiveFrom" type="datetime-local" required />
+          </label>
+          <button>创建草稿</button>
+        </form>
+      )}
       <h3>规则</h3>
       <div className="table-wrap">
         <table>
@@ -91,21 +99,23 @@ export function CommissionManager({ token }: { token: string }) {
                 <td>{(rule.rateBasisPoints / 100).toFixed(2)}%</td>
                 <td>{rule.freezeDays} 天</td>
                 <td>
-                  <button
-                    onClick={() =>
-                      window.confirm(
-                        `确定${rule.status === 'ACTIVE' ? '停用' : '启用'}佣金规则？`,
-                      ) &&
-                      void changeCommissionRuleStatus(
-                        token,
-                        rule.id,
-                        rule.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
-                        rule.version,
-                      ).then(load)
-                    }
-                  >
-                    {rule.status === 'ACTIVE' ? '停用' : '启用'}
-                  </button>
+                  {writesEnabled && (
+                    <button
+                      onClick={() =>
+                        window.confirm(
+                          `确定${rule.status === 'ACTIVE' ? '停用' : '启用'}佣金规则？`,
+                        ) &&
+                        void changeCommissionRuleStatus(
+                          token,
+                          rule.id,
+                          rule.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                          rule.version,
+                        ).then(load)
+                      }
+                    >
+                      {rule.status === 'ACTIVE' ? '停用' : '启用'}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -122,7 +132,7 @@ export function CommissionManager({ token }: { token: string }) {
             <summary>申请人编号</summary>
             <code>{item.consumerUserId}</code>
           </details>
-          {item.status === 'REQUESTED' && (
+          {writesEnabled && item.status === 'REQUESTED' && (
             <>
               <button
                 onClick={() =>
@@ -142,7 +152,7 @@ export function CommissionManager({ token }: { token: string }) {
               </button>
             </>
           )}
-          {item.status === 'APPROVED' && (
+          {writesEnabled && item.status === 'APPROVED' && (
             <button
               onClick={() =>
                 window.confirm('仅在实际完成打款后确认：标记为已打款？') &&
@@ -161,7 +171,7 @@ export function CommissionManager({ token }: { token: string }) {
           <span>
             {displayStatus(item.state)} · 冻结至 {new Date(item.frozenUntil).toLocaleString()}
           </span>
-          {item.state === 'FROZEN' && new Date(item.frozenUntil) <= new Date() && (
+          {writesEnabled && item.state === 'FROZEN' && new Date(item.frozenUntil) <= new Date() && (
             <button
               onClick={() =>
                 window.confirm('确认结算这笔佣金？') &&
