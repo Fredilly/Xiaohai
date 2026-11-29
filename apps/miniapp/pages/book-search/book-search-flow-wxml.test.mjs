@@ -21,4 +21,11 @@ describe('Book-search fulfillment entry', () => {
     expect(template).toContain('仅查看当前门店');
     expect(template).toContain('bindtap="clearStoreFilter"');
   });
+
+  it('provides an explicit recovery action for malformed store links instead of a misleading empty result', () => {
+    expect(template).toContain('wx:if="{{invalidStoreFilter}}"');
+    expect(template).toContain('门店链接已失效');
+    expect(template).toContain('bindtap="clearStoreFilter">改查全部门店');
+    expect(template).toContain('bindtap="useNearby" disabled="{{invalidStoreFilter}}"');
+  });
 });

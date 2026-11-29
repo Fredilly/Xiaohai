@@ -19,6 +19,7 @@ type SearchPage = {
   data: {
     query: string;
     storeId: string;
+    invalidStoreFilter: boolean;
     loading: boolean;
     searched: boolean;
     errorMessage: string;
@@ -50,6 +51,8 @@ type SearchPage = {
   setData(changes: Record<string, unknown>): void;
   onLoad(query: Record<string, string | undefined>): void;
   clearStoreFilter(): void;
+  onAvailabilityChange(event: { detail: { value?: string | number } }): Promise<void>;
+  scanBookCode(): Promise<void>;
   onShow(): void;
   onHide(): void;
   submitSearch(): Promise<void>;
@@ -92,6 +95,7 @@ function page(): SearchPage {
     data: {
       query: '',
       storeId: '',
+      invalidStoreFilter: false,
       loading: false,
       searched: false,
       errorMessage: '',
@@ -159,8 +163,34 @@ describe('inventory book-search weak-network and permission recovery (#32/#70)',
     search.onShow();
     expect(read).not.toHaveBeenCalled();
     expect(search.data.storeId).toBe('');
+    expect(search.data.invalidStoreFilter).toBe(true);
     expect(search.data.items).toEqual([]);
     expect(search.data.errorMessage).toContain('门店参数无效');
+  });
+
+  it('only recovers from a malformed store link after an explicit clear action', async () => {
+    read.mockResolvedValueOnce([inventoryItem('other', '')] as never);
+    const search = page();
+    search.onLoad({ q: 'test', storeId: 'store-a', rentOnly: '1' });
+    await search.submitSearch();
+    await search.onAvailabilityChange({ detail: { value: 2 } });
+    await search.scanBookCode();
+    await search.useNearby();
+    expect(read).not.toHaveBeenCalled();
+    expect(search.invalidStoreContext).toBe(true);
+    expect(search.data.locationPending).toBe(false);
+    expect(search.data.loading).toBe(false);
+
+    search.clearStoreFilter();
+    await vi.waitFor(() => expect(search.data.loading).toBe(false));
+    expect(search.invalidStoreContext).toBe(false);
+    expect(search.data.invalidStoreFilter).toBe(false);
+    expect(search.data.errorMessage).toBe('');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'test', storeId: undefined, availability: 'ANY' }),
+    );
+    expect(search.data.items).toHaveLength(1);
   });
 
   it('rejects a scoped inventory response that contains any other store', async () => {

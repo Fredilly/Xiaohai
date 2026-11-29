@@ -15,15 +15,15 @@
         confirm-type="search"
         bindconfirm="submitSearch"
       />
-      <button class="search-btn" size="mini" bindtap="submitSearch" loading="{{loading}}">搜索</button>
+      <button class="search-btn" size="mini" bindtap="submitSearch" loading="{{loading}}" disabled="{{invalidStoreFilter}}">搜索</button>
     </view>
     <view class="filter-row">
-      <picker mode="selector" range="{{availabilityNames}}" value="{{selectedAvailabilityIndex}}" bindchange="onAvailabilityChange">
+      <picker mode="selector" range="{{availabilityNames}}" value="{{selectedAvailabilityIndex}}" bindchange="onAvailabilityChange" disabled="{{invalidStoreFilter}}">
         <view class="filter-pill">{{availabilityNames[selectedAvailabilityIndex]}}</view>
       </picker>
-      <button class="filter-pill button-pill" size="mini" bindtap="scanBookCode">扫码</button>
+      <button class="filter-pill button-pill" size="mini" bindtap="scanBookCode" disabled="{{invalidStoreFilter}}">扫码</button>
       <button wx:if="{{locationPending}}" class="filter-pill button-pill" size="mini" bindtap="disableNearby">取消定位</button>
-      <button wx:elif="{{!nearbyMode}}" class="filter-pill button-pill" size="mini" bindtap="useNearby">附近有货</button>
+      <button wx:elif="{{!nearbyMode}}" class="filter-pill button-pill" size="mini" bindtap="useNearby" disabled="{{invalidStoreFilter}}">附近有货</button>
       <button wx:else class="filter-pill button-pill active" size="mini" bindtap="disableNearby">退出附近</button>
     </view>
     <view wx:if="{{storeId}}" class="filter-row">
@@ -34,7 +34,13 @@
 
   <view wx:if="{{errorMessage}}" class="demo-note">{{errorMessage}}</view>
 
-  <view wx:if="{{!searched}}" class="state-card">
+  <view wx:if="{{invalidStoreFilter}}" class="state-card">
+    <text class="state-title">门店链接已失效</text>
+    <text class="state-copy">为了避免显示其他门店的库存，已停止当前搜索。可以返回门店页重新选择，也可以主动移除门店限制。</text>
+    <button class="action-btn" bindtap="clearStoreFilter">改查全部门店</button>
+  </view>
+
+  <view wx:elif="{{!searched}}" class="state-card">
     <text class="state-title">输入一本书开始查找</text>
     <text class="state-copy">也可以直接点击“搜索”查看当前有货图书，或扫码输入 ISBN / 条码 / 图书编码。</text>
   </view>

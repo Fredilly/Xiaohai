@@ -22,6 +22,7 @@ Page({
   data: {
     query: '',
     storeId: '',
+    invalidStoreFilter: false,
     loading: false,
     searched: false,
     errorMessage: '',
@@ -81,8 +82,10 @@ Page({
       this.invalidStoreContext = true;
       this.setData({
         query: initialQuery,
+        storeId: '',
+        invalidStoreFilter: true,
         searched: true,
-        errorMessage: '门店参数无效，请返回门店页重试。',
+        errorMessage: '门店参数无效，当前搜索已停止。请重新选择门店或主动移除门店筛选。',
       });
       return;
     }
@@ -97,9 +100,17 @@ Page({
   },
 
   clearStoreFilter() {
-    if (this.pageClosed || this.wasHidden || this.data.locationPending || !this.data.storeId)
+    if (
+      this.pageClosed ||
+      this.wasHidden ||
+      this.data.locationPending ||
+      (!this.data.storeId && !this.data.invalidStoreFilter)
+    )
       return;
-    this.setData({ storeId: '' });
+    // An invalid store deep link must never silently fall back to every store.
+    // Only an explicit tap may clear the failed scope and start a new search.
+    this.invalidStoreContext = false;
+    this.setData({ storeId: '', invalidStoreFilter: false, errorMessage: '' });
     void this.submitSearch();
   },
 
@@ -109,13 +120,13 @@ Page({
   },
 
   async onAvailabilityChange(event: PickerEvent) {
-    if (this.pageClosed || this.wasHidden) return;
+    if (this.pageClosed || this.wasHidden || this.invalidStoreContext) return;
     this.setData({ selectedAvailabilityIndex: Number(event.detail.value ?? 0) });
     if (this.data.searched) await this.submitSearch();
   },
 
   async scanBookCode() {
-    if (this.pageClosed || this.wasHidden) return;
+    if (this.pageClosed || this.wasHidden || this.invalidStoreContext) return;
     this.setData({ errorMessage: '' });
     try {
       const result = await new Promise<WechatMiniprogram.ScanCodeSuccessCallbackResult>(
@@ -139,7 +150,8 @@ Page({
   },
 
   async useNearby() {
-    if (this.pageClosed || this.wasHidden || this.data.locationPending) return;
+    if (this.pageClosed || this.wasHidden || this.invalidStoreContext || this.data.locationPending)
+      return;
     const locationVersion = ++this.locationRequestVersion;
     let searchStarted = false;
     this.setData({ loading: true, locationPending: true, errorMessage: '' });
