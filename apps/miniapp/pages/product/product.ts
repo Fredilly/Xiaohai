@@ -268,6 +268,10 @@ Page({
   },
   openCart() {
     if (this.addInFlight || this.wasHidden || this.pageClosed) return;
-    void wx.navigateTo({ url: '/pages/cart/cart' });
+    void wx.navigateTo({
+      url: this.data.storeId
+        ? `/pages/cart/cart?storeId=${encodeURIComponent(this.data.storeId)}`
+        : '/pages/cart/cart',
+    });
   },
 });

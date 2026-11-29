@@ -28,10 +28,10 @@
 
     <view class="section card">
       <text class="card-title">履约门店</text>
-      <picker wx:if="{{stores.length}}" range="{{stores}}" range-key="name" value="{{storeIndex}}" disabled="{{creating || orderAttempted}}" bindchange="chooseStore">
+      <picker wx:if="{{stores.length && storeId}}" range="{{stores}}" range-key="name" value="{{storeIndex}}" disabled="{{creating || orderAttempted}}" bindchange="chooseStore">
         <view class="picker-row">{{stores[storeIndex].name}} <text>›</text></view>
       </picker>
-      <text wx:else class="muted">当前没有可用门店</text>
+      <text wx:else class="muted">当前没有匹配的履约门店</text>
     </view>
 
     <view wx:if="{{method === 'DELIVERY'}}" class="section card">
@@ -50,7 +50,7 @@
       <button wx:if="{{needsLogin}}" bindtap="goToLogin">去登录</button>
       <button wx:elif="{{orderAttempted}}" bindtap="openOrders">查看我的订单</button>
       <button wx:elif="{{method === 'DELIVERY' && stores.length > 0 && !addresses.length}}" bindtap="goToAddress">添加配送地址</button>
-      <button wx:elif="{{!quote}}" bindtap="load">重试加载</button>
+      <button wx:elif="{{!quote && !contextError}}" bindtap="load">重试加载</button>
     </view>
     <button wx:if="{{createdOrderId}}" class="primary-btn" bindtap="openCreatedOrder">查看已创建订单</button>
 

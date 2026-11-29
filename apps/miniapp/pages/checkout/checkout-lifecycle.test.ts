@@ -39,8 +39,10 @@ type CheckoutPage = {
   wasHidden: boolean;
   pageClosed: boolean;
   navigating: boolean;
+  invalidStoreContext: boolean;
   data: {
     storeId: string;
+    requestedStoreId: string;
     method: string;
     addressId: string;
     clientRequestId: string;
@@ -54,6 +56,8 @@ type CheckoutPage = {
     stores: unknown[];
   };
   setData(changes: Record<string, unknown>): void;
+  onLoad(query: Record<string, string | undefined>): void;
+  load(): Promise<void>;
   onHide(): void;
   onShow(): void;
   onUnload(): void;
@@ -92,6 +96,7 @@ function page(): CheckoutPage {
     wasHidden: false,
     pageClosed: false,
     navigating: false,
+    invalidStoreContext: false,
     data: {
       ...definition.data,
       storeId: 'store-a',
@@ -124,6 +129,45 @@ function pending<T>() {
 }
 
 describe('Checkout order submission lifecycle and account isolation', () => {
+  it('keeps a linked store selected instead of silently switching checkout to the first store', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    stores.mockResolvedValueOnce([
+      { id: '11111111-1111-4111-8111-111111111111', name: '南门' },
+      { id: storeId, name: '东门' },
+    ] as never);
+    quote.mockResolvedValueOnce({ ...priced, store: { id: storeId, name: '东门' } } as never);
+    const current = page();
+    current.onLoad({ storeId });
+    await vi.waitFor(() => expect(current.data.quote?.store.id).toBe(storeId));
+    expect(current.data.storeId).toBe(storeId);
+    expect(current.data.requestedStoreId).toBe(storeId);
+    expect(quote).toHaveBeenCalledWith('PICKUP', storeId, undefined);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when a linked store is absent, without selecting the first available store', async () => {
+    const current = page();
+    const missingStoreId = '22222222-2222-4222-8222-222222222222';
+    current.onLoad({ storeId: missingStoreId });
+    await vi.waitFor(() => expect(current.data.errorMessage).toContain('没有可用'));
+    expect(current.data.storeId).toBe('');
+    expect(current.data.quote).toBeNull();
+    expect(quote).not.toHaveBeenCalled();
+    await current.create();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not read or create a checkout for malformed linked store parameters', async () => {
+    const current = page();
+    current.onLoad({ storeId: 'malformed' });
+    await current.load();
+    expect(current.data.errorMessage).toContain('门店参数无效');
+    expect(stores).not.toHaveBeenCalled();
+    expect(quote).not.toHaveBeenCalled();
+    await current.create();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('does not issue a second order POST once the first has succeeded', async () => {
     const current = page();
     await current.create();

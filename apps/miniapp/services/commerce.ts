@@ -52,7 +52,7 @@ export const listProducts = (q = '') =>
     `/api/v1/catalog/products${q ? `?q=${encodeURIComponent(q)}` : ''}`,
   );
 export const getProduct = (id: string) => request<Product>(`/api/v1/catalog/products/${id}`);
-export const getCart = () =>
+export const getCart = (storeId?: string) =>
   request<{
     items: Array<{
       id: string;
@@ -65,7 +65,7 @@ export const getCart = () =>
       availableForSale: boolean;
     }>;
     subtotalMinor: number;
-  }>('/api/v1/commerce/cart');
+  }>(`/api/v1/commerce/cart${storeId ? `?storeId=${encodeURIComponent(storeId)}` : ''}`);
 export const addCartItem = (skuId: string, quantity = 1) =>
   request('/api/v1/commerce/cart/items', 'POST', { skuId, quantity });
 export const updateCartItem = (id: string, quantity: number) =>

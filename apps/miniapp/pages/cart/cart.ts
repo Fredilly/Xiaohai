@@ -1,13 +1,19 @@
 import { deleteCartItem, getCart, updateCartItem } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 Page({
   readSequence: 0,
   mutationInFlight: false,
   loadedSession: '',
   wasHidden: false,
   pageClosed: false,
+  invalidStoreContext: false,
   reloadAfterMutation: false,
   data: {
+    storeId: '',
+    contextError: '',
     cart: null as Awaited<ReturnType<typeof getCart>> | null,
     loading: true,
     error: false,
@@ -15,8 +21,22 @@ Page({
     mutating: false,
     mutationError: '',
   },
+  onLoad(query: Record<string, string | undefined>) {
+    const storeId = query.storeId?.trim() ?? '';
+    if (storeId && !uuidPattern.test(storeId)) {
+      this.invalidStoreContext = true;
+      this.setData({
+        cart: null,
+        loading: false,
+        error: true,
+        contextError: '门店参数无效，请返回商品页重试。',
+      });
+      return;
+    }
+    this.setData({ storeId });
+  },
   onShow() {
-    if (this.pageClosed) return;
+    if (this.pageClosed || this.invalidStoreContext) return;
     this.wasHidden = false;
     if (this.mutationInFlight) {
       this.reloadAfterMutation = true;
@@ -38,7 +58,7 @@ Page({
     this.setData({ cart: null });
   },
   async load() {
-    if (this.wasHidden || this.pageClosed) return;
+    if (this.wasHidden || this.pageClosed || this.invalidStoreContext) return;
     if (this.mutationInFlight) {
       this.reloadAfterMutation = true;
       return;
@@ -68,7 +88,7 @@ Page({
       return true;
     };
     try {
-      const cart = await getCart();
+      const cart = await getCart(this.data.storeId || undefined);
       if (!acceptResponse()) return;
       this.loadedSession = session;
       this.setData({ cart, loading: false, error: false, needsLogin: false });
@@ -100,7 +120,7 @@ Page({
       } else if (consumerToken() !== session) {
         sessionChanged = true;
       } else {
-        const cart = await getCart();
+        const cart = await getCart(this.data.storeId || undefined);
         if (this.wasHidden || this.pageClosed || sequence !== this.readSequence) {
           // Invalidate stale private read when the page was hidden mid-flight.
         } else if (consumerToken() !== session) sessionChanged = true;
@@ -158,12 +178,17 @@ Page({
       this.loadedSession !== consumerToken() ||
       this.data.mutating ||
       this.data.error ||
+      this.invalidStoreContext ||
       this.data.needsLogin ||
       !consumerToken() ||
       !this.data.cart?.items.length
     )
       return;
-    void wx.navigateTo({ url: '/pages/checkout/checkout' });
+    void wx.navigateTo({
+      url: this.data.storeId
+        ? `/pages/checkout/checkout?storeId=${encodeURIComponent(this.data.storeId)}`
+        : '/pages/checkout/checkout',
+    });
   },
   goToLogin() {
     void wx.switchTab({ url: '/pages/me/me' });

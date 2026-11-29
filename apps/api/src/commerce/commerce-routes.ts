@@ -65,8 +65,10 @@ export function registerCommerceRoutes(
     }
   });
   app.get('/api/v1/commerce/cart', async (request, reply) => {
+    const input = z.object({ storeId: z.uuid().optional() }).strict().safeParse(request.query);
+    if (!input.success) return invalid(reply, request.id);
     try {
-      return await options.commerce.getCart(consumerId(request));
+      return await options.commerce.getCart(consumerId(request), input.data.storeId);
     } catch (error) {
       return fail(request, reply, error);
     }

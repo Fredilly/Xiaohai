@@ -18,6 +18,8 @@ type SubmittedCheckout = {
   totalMinor: number;
 };
 
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function matchingQuote(quote: FulfillmentQuote, method: FulfillmentMethod, storeId: string) {
   return (
     quote.method === method &&
@@ -40,6 +42,7 @@ Page({
   reloadOnShow: false,
   wasHidden: false,
   pageClosed: false,
+  invalidStoreContext: false,
   navigating: false,
   data: {
     addresses: [] as Address[],
@@ -48,6 +51,8 @@ Page({
     storeIndex: 0,
     addressId: '',
     storeId: '',
+    requestedStoreId: '',
+    contextError: '',
     method: 'PICKUP',
     quote: null as FulfillmentQuote | null,
     clientRequestId: '',
@@ -60,7 +65,18 @@ Page({
     errorMessage: '',
   },
 
-  onLoad() {
+  onLoad(query: Record<string, string | undefined> = {}) {
+    const requestedStoreId = query.storeId?.trim() ?? '';
+    if (requestedStoreId && !uuidPattern.test(requestedStoreId)) {
+      this.invalidStoreContext = true;
+      this.setData({
+        loading: false,
+        contextError: '门店参数无效，请返回购物车重试。',
+        errorMessage: '门店参数无效，请返回购物车重试。',
+      });
+      return;
+    }
+    this.setData({ requestedStoreId });
     this.setData({ clientRequestId: randomClientRequestId() });
     void this.load();
   },
@@ -73,7 +89,7 @@ Page({
     this.setData({ addresses: [], stores: [], quote: null, quoting: false });
   },
   onShow() {
-    if (this.pageClosed) return;
+    if (this.pageClosed || this.invalidStoreContext) return;
     this.wasHidden = false;
     if (this.data.createdOrderId) {
       if (this.orderAttemptSession !== consumerToken()) {
@@ -104,7 +120,7 @@ Page({
   },
 
   async load() {
-    if (this.wasHidden || this.pageClosed) return;
+    if (this.wasHidden || this.pageClosed || this.invalidStoreContext) return;
     const sequence = ++this.loadSequence;
     const session = consumerToken();
     this.quoteSequence++;
@@ -148,8 +164,11 @@ Page({
           this.data.orderAttempted ? item.id === this.data.addressId : item.isDefault,
         ),
       );
-      const selectedStoreIndex = this.data.orderAttempted
-        ? stores.findIndex((item) => item.id === this.data.storeId)
+      const desiredStoreId = this.data.orderAttempted
+        ? this.data.storeId
+        : this.data.requestedStoreId;
+      const selectedStoreIndex = desiredStoreId
+        ? stores.findIndex((item) => item.id === desiredStoreId)
         : 0;
       this.setData({
         addresses: addresses.addresses,
@@ -190,7 +209,7 @@ Page({
     if (this.wasHidden || this.pageClosed || this.data.creating || this.data.orderAttempted) return;
     const storeIndex = Number(event.detail.value);
     const storeId = this.data.stores[storeIndex]?.id ?? '';
-    this.setData({ storeIndex, storeId, quote: null, errorMessage: '' });
+    this.setData({ storeIndex, storeId, requestedStoreId: storeId, quote: null, errorMessage: '' });
     void this.preview();
   },
 
@@ -203,7 +222,7 @@ Page({
   },
 
   async preview() {
-    if (this.wasHidden || this.pageClosed) return;
+    if (this.wasHidden || this.pageClosed || this.invalidStoreContext) return;
     const quoteSequence = ++this.quoteSequence;
     const session = consumerToken();
     if (!session || session !== this.loadedSession) {
@@ -261,6 +280,7 @@ Page({
 
   async create() {
     if (
+      this.invalidStoreContext ||
       this.wasHidden ||
       this.pageClosed ||
       this.data.creating ||

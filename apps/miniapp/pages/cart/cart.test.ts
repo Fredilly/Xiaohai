@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deleteCartItem, getCart, updateCartItem } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
@@ -15,8 +16,11 @@ type CartPage = {
   loadedSession: string;
   wasHidden: boolean;
   pageClosed: boolean;
+  invalidStoreContext: boolean;
   reloadAfterMutation: boolean;
   data: {
+    storeId: string;
+    contextError: string;
     cart: { items: Array<{ id: string; quantity: number }> } | null;
     loading: boolean;
     error: boolean;
@@ -25,6 +29,7 @@ type CartPage = {
     mutationError: string;
   };
   setData(patch: Record<string, unknown>): void;
+  onLoad(query: Record<string, string | undefined>): void;
   load(): Promise<void>;
   onShow(): void;
   onHide(): void;
@@ -45,8 +50,11 @@ function page(): CartPage {
     loadedSession: 'account-a',
     wasHidden: false,
     pageClosed: false,
+    invalidStoreContext: false,
     reloadAfterMutation: false,
     data: {
+      storeId: '',
+      contextError: '',
       cart: { items: [{ id: 'line-a', quantity: 2 }] },
       loading: false,
       error: false,
@@ -77,6 +85,42 @@ beforeEach(() => {
 });
 
 describe('miniapp cart mutations', () => {
+  it('does not display a missing local SKU price as a zero-yuan purchase', () => {
+    const template = readFileSync(new URL('./cart.wxml', import.meta.url), 'utf8');
+    expect(template).toContain('wx:if="{{item.availableForSale}}" class="price"');
+    expect(template).toContain('当前门店暂无有效报价');
+  });
+
+  it('re-reads local store prices and carries the selected store through to checkout', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const navigateTo = vi.fn();
+    vi.stubGlobal('wx', { navigateTo });
+    vi.mocked(getCart).mockResolvedValue({
+      items: [{ id: 'line-a', quantity: 2, unitPriceMinor: 100, lineTotalMinor: 200 }],
+      subtotalMinor: 200,
+    } as never);
+    const cart = page();
+    cart.onLoad({ storeId });
+    await cart.load();
+    expect(getCart).toHaveBeenCalledExactlyOnceWith(storeId);
+    expect(cart.data.cart?.items[0]).toMatchObject({ unitPriceMinor: 100 });
+    cart.checkout();
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith({
+      url: `/pages/checkout/checkout?storeId=${storeId}`,
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects malformed store deep links without loading global reference prices', async () => {
+    const cart = page();
+    cart.onLoad({ storeId: 'not-a-uuid' });
+    await cart.load();
+    cart.onShow();
+    expect(cart.data.contextError).toContain('门店参数无效');
+    expect(cart.data.cart).toBeNull();
+    expect(getCart).not.toHaveBeenCalled();
+  });
+
   it('does not request or display a cart for a signed-out account', async () => {
     vi.mocked(consumerToken).mockReturnValue('');
     vi.mocked(getCart).mockClear();

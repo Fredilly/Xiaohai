@@ -34,6 +34,7 @@ type PageConfig = {
   onUnload(): void;
   galleryError(event: WechatMiniprogram.TouchEvent): void;
   add(event: WechatMiniprogram.TouchEvent): Promise<void>;
+  openCart(): void;
 };
 let definition: PageConfig;
 
@@ -126,6 +127,20 @@ function failedImage(productId: string, index: number, src: string) {
 }
 
 describe('product detail media gallery (#208)', () => {
+  it('keeps the originating store in the cart link after a store-scoped product read', async () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal('wx', { navigateTo });
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory).mockResolvedValueOnce([scopedInventory()] as never);
+    const current = makePage();
+    current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+    await vi.waitFor(() => expect(current.data.product?.skus).toHaveLength(1));
+    current.openCart.call(current);
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith({
+      url: `/pages/cart/cart?storeId=${scopedIds.storeId}`,
+    });
+  });
+
   it('uses the selected store SKU and local price for linked book inventory, not global SKU prices', async () => {
     mocks.getProduct.mockResolvedValueOnce(scopedProduct());
     vi.mocked(searchInventory).mockResolvedValueOnce([scopedInventory()] as never);
