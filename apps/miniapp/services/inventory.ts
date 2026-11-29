@@ -37,6 +37,7 @@ function buildQuery(input: InventoryQuery) {
   append('q', input.q?.trim());
   append('availability', input.availability);
   append('storeId', input.storeId);
+  append('skuId', input.skuId);
   append('regionId', input.regionId);
   append('city', input.city?.trim());
   append('latitude', input.latitude);

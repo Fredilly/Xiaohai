@@ -153,9 +153,9 @@ describe('product detail media gallery (#208)', () => {
     await vi.waitFor(() => expect(current.data.product?.skus).toHaveLength(1));
     expect(searchInventory).toHaveBeenCalledExactlyOnceWith({
       storeId: scopedIds.storeId,
-      q: '9780000000002',
+      skuId: scopedIds.skuId,
       availability: 'SALE',
-      limit: 100,
+      limit: 2,
     });
     expect(current.data.product?.skus).toMatchObject([
       { id: scopedIds.skuId, priceMinor: 100, availableForSale: true },
@@ -195,6 +195,21 @@ describe('product detail media gallery (#208)', () => {
     expect(current.data.error).toBe(true);
     expect(current.data.product).toBeNull();
     expect(addCartItem).not.toHaveBeenCalled();
+  });
+
+  it('rejects the wrong SKU or product in a supposedly exact store inventory reply', async () => {
+    for (const malformed of [
+      { ...scopedInventory(), sku: { id: 'other', priceMinor: 1 } },
+      { ...scopedInventory(), product: { id: 'other' } },
+    ]) {
+      mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+      vi.mocked(searchInventory).mockResolvedValueOnce([malformed] as never);
+      const current = makePage();
+      current.onLoad.call(current, { id: scopedIds.productId, ...scopedIds });
+      await vi.waitFor(() => expect(current.data.loading).toBe(false));
+      expect(current.data.error).toBe(true);
+      expect(current.data.product).toBeNull();
+    }
   });
 
   it('hides buy options when a store no longer has the linked SKU available', async () => {

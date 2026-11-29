@@ -118,6 +118,7 @@ export class InventorySearchService {
               )
             : undefined,
           input.storeId ? eq(stores.id, input.storeId) : undefined,
+          input.skuId ? eq(skus.id, input.skuId) : undefined,
           input.regionId ? eq(stores.regionId, input.regionId) : undefined,
           input.city ? ilike(stores.city, input.city) : undefined,
           distanceSql ? sql`${distanceSql} <= ${radiusKm}` : undefined,

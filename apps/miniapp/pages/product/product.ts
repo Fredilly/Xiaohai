@@ -101,23 +101,23 @@ Page({
       let storeInventoryMessage = '';
       if (this.data.storeId) {
         const { storeId, sourceSkuId } = this.data;
-        const query = (product.isbn || product.title || product.name).trim().slice(0, 120);
-        if (!query) throw new Error('STORE_PRODUCT_QUERY_MISSING');
         const items = await searchInventory({
           storeId,
-          q: query,
+          skuId: sourceSkuId,
           availability: 'SALE',
-          limit: 100,
+          limit: 2,
         });
-        if (items.some((item) => item.store.id !== storeId))
+        if (
+          items.some(
+            (item) =>
+              item.store.id !== storeId || item.sku.id !== sourceSkuId || item.product.id !== id,
+          )
+        )
           throw new Error('STORE_INVENTORY_CONTEXT_MISMATCH');
-        const matching = items.filter(
-          (item) => item.product.id === id && item.sku.id === sourceSkuId,
-        );
         const listedSku = product.skus.find((sku) => sku.id === sourceSkuId);
-        if (matching.length > 1 || (matching.length && !listedSku))
+        if (items.length > 1 || (items.length && !listedSku))
           throw new Error('STORE_SKU_CONTEXT_MISMATCH');
-        const listing = matching[0];
+        const listing = items[0];
         const sellable =
           Boolean(listing?.sellAvailable) &&
           Boolean(listedSku?.availableForSale) &&

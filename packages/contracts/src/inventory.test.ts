@@ -41,6 +41,18 @@ describe('M13 inventory contracts', () => {
     expect(publicInventoryQuerySchema.safeParse({ limit: 101 }).success).toBe(false);
   });
 
+  it('accepts exact store-and-SKU reads and rejects an unscoped or malformed SKU', () => {
+    const storeId = '11111111-1111-4111-8111-111111111111';
+    const skuId = '22222222-2222-4222-8222-222222222222';
+    expect(publicInventoryQuerySchema.parse({ storeId, skuId, limit: '2' })).toMatchObject({
+      storeId,
+      skuId,
+      limit: 2,
+    });
+    expect(publicInventoryQuerySchema.safeParse({ skuId }).success).toBe(false);
+    expect(publicInventoryQuerySchema.safeParse({ storeId, skuId: 'wrong' }).success).toBe(false);
+  });
+
   it('rejects unknown availability modes and unknown query keys', () => {
     expect(publicInventoryQuerySchema.safeParse({ availability: 'PICKUP' }).success).toBe(false);
     expect(publicInventoryQuerySchema.safeParse({ unknown: 'value' }).success).toBe(false);

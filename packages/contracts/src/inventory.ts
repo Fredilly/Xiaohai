@@ -27,6 +27,7 @@ export const publicInventoryQuerySchema = z
       inventoryAvailabilitySchema.optional(),
     ),
     storeId: optionalUuid,
+    skuId: optionalUuid,
     regionId: optionalUuid,
     city: optionalQueryText,
     latitude: optionalNumber(z.number().min(-90).max(90)),
@@ -36,6 +37,9 @@ export const publicInventoryQuerySchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (value.skuId && !value.storeId) {
+      ctx.addIssue({ code: 'custom', path: ['storeId'], message: 'skuId requires storeId' });
+    }
     const hasLatitude = value.latitude !== undefined;
     const hasLongitude = value.longitude !== undefined;
     if (hasLatitude !== hasLongitude) {
