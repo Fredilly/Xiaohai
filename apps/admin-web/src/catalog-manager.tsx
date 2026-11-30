@@ -24,6 +24,8 @@ import {
 import { loadHqStores } from './hq-operations-api';
 import { isValidIsbn, normalizeIsbn } from '@xiaohai/contracts/commerce';
 import { createBookLookupGate } from './book-lookup-gate';
+import { HqProductImageUploader } from './merchant-image-uploader';
+import { clearHqDraft, pendingHqDraft, reserveHqDraft } from './catalog-draft-retry';
 type Product = Awaited<ReturnType<typeof listAdminProducts>>['products'][number];
 export function parseYuanToMinor(value: string): number | null {
   if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value)) return null;
@@ -31,10 +33,30 @@ export function parseYuanToMinor(value: string): number | null {
   const minor = BigInt(yuan) * 100n + BigInt((fraction + '00').slice(0, 2));
   return minor <= 2147483647n ? Number(minor) : null;
 }
+export function isPreviewableProductImage(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      !parsed.hash &&
+      !parsed.port &&
+      /[a-z]/iu.test(parsed.hostname) &&
+      parsed.hostname.includes('.') &&
+      !parsed.hostname.endsWith('.invalid') &&
+      !parsed.hostname.endsWith('.local')
+    );
+  } catch {
+    return false;
+  }
+}
 const blank: AdminProductInput = {
   name: '',
   description: null,
   coverUrl: null,
+  mediaUrls: [],
   status: 'DRAFT',
   book: { title: '', author: '', isbn: null, publisher: null },
   sku: { code: '', name: '标准', priceMinor: 0, status: 'ACTIVE', availableForSale: false },
@@ -48,34 +70,60 @@ export function bookLookupPolicy(editingExisting: boolean, existingBook: boolean
     blockDuplicateCreate: !editingExisting && existingBook,
   };
 }
-export function CatalogManager({ token }: { token: string }) {
+export function applyCatalogDraftDefaults(input: AdminProductInput, editingExisting: boolean) {
+  if (editingExisting) return input;
+  return { ...input, status: 'DRAFT' as const, sku: { ...input.sku, availableForSale: false } };
+}
+export function CatalogManager({
+  token,
+  staffAccountId,
+}: {
+  token: string;
+  staffAccountId: string;
+}) {
+  return (
+    <CatalogSession
+      key={`${staffAccountId}:${token}`}
+      token={token}
+      staffAccountId={staffAccountId}
+    />
+  );
+}
+
+function CatalogSession({ token, staffAccountId }: { token: string; staffAccountId: string }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [state, setState] = useState('loading');
   const [q, setQ] = useState('');
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [photoProduct, setPhotoProduct] = useState<Product | null>(null);
   const [creating, setCreating] = useState(false);
+  const listVersion = useRef(0);
   useEffect(() => {
-    if (!creating && !editing) return;
+    if (!creating && !editing && !photoProduct) return;
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setCreating(false);
         setEditing(null);
+        setPhotoProduct(null);
       }
     }
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [creating, editing]);
+  }, [creating, editing, photoProduct]);
 
   async function load() {
+    const version = ++listVersion.current;
     setState('loading');
     try {
       const page = await listAdminProducts(token, q, offset, 30);
+      if (version !== listVersion.current) return;
       setProducts(page.products);
       setHasMore(page.hasMore);
       setState('ready');
     } catch (e) {
+      if (version !== listVersion.current) return;
       setState(
         e instanceof CatalogApiError && e.status === 403
           ? 'forbidden'
@@ -87,6 +135,9 @@ export function CatalogManager({ token }: { token: string }) {
   }
   useEffect(() => {
     void load();
+    return () => {
+      listVersion.current++;
+    };
   }, [token, offset]);
   if (state === 'forbidden') return <section className="panel">当前账号没有商品管理权限。</section>;
   if (state === 'unauthorized')
@@ -120,7 +171,7 @@ export function CatalogManager({ token }: { token: string }) {
                 <th>商品</th>
                 <th>书名 / 作者</th>
                 <th>SKU 编码</th>
-                <th>价格</th>
+                <th>SKU 参考价</th>
                 <th>状态</th>
                 <th>操作</th>
               </tr>
@@ -150,6 +201,9 @@ export function CatalogManager({ token }: { token: string }) {
                   </td>
                   <td>
                     <button onClick={() => setEditing(p)}>编辑</button>
+                    {p.status === 'DRAFT' && (
+                      <button onClick={() => setPhotoProduct(p)}>管理商品图片</button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -201,6 +255,7 @@ export function CatalogManager({ token }: { token: string }) {
               key={editing?.skuId ?? 'new-product'}
               initial={editing ?? blank}
               token={token}
+              staffAccountId={staffAccountId}
               onOpenExisting={async (productId) => {
                 const existing = await getAdminProduct(token, productId);
                 setCreating(false);
@@ -237,26 +292,62 @@ export function CatalogManager({ token }: { token: string }) {
           </div>
         </div>
       )}
+      {photoProduct && (
+        <div className="catalog-editor-overlay" role="presentation">
+          <div
+            className="catalog-editor-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`总部管理商品图片：${photoProduct.name}`}
+          >
+            <HqProductImageUploader
+              key={photoProduct.id}
+              token={token}
+              productId={photoProduct.id}
+              productVersion={photoProduct.productVersion}
+              onUploaded={() => {
+                setPhotoProduct(null);
+                void load();
+              }}
+              onCancel={() => setPhotoProduct(null)}
+            />
+          </div>
+        </div>
+      )}
       <HqStoreCatalogEditor token={token} />
     </section>
   );
 }
 
 function HqStoreCatalogEditor({ token }: { token: string }) {
+  return <HqStoreCatalogSession key={token} token={token} />;
+}
+
+function HqStoreCatalogSession({ token }: { token: string }) {
   const [stores, setStores] = useState<StaffStore[]>([]);
   const [storeId, setStoreId] = useState('');
   const [items, setItems] = useState<StoreCatalogItem[]>([]);
   const [editing, setEditing] = useState<StoreCatalogItem | null>(null);
   const [status, setStatus] = useState('加载总部可管理门店…');
   const [reloadNonce, setReloadNonce] = useState(0);
+  const storeReadVersion = useRef(0);
+  const selectedStore = useRef(storeId);
+  selectedStore.current = storeId;
 
   useEffect(() => {
+    let active = true;
     void loadHqStores(token)
       .then((result) => {
+        if (!active) return;
         setStores(result.stores);
         setStoreId((current) => current || result.stores[0]?.id || '');
       })
-      .catch(() => setStatus('无法读取总部门店范围'));
+      .catch(() => {
+        if (active) setStatus('无法读取总部门店范围');
+      });
+    return () => {
+      active = false;
+    };
   }, [token]);
 
   useEffect(() => {
@@ -270,24 +361,34 @@ function HqStoreCatalogEditor({ token }: { token: string }) {
 
   useEffect(() => {
     if (!storeId) return;
+    const version = ++storeReadVersion.current;
+    setItems([]);
     setStatus('加载门店商品资料…');
     void listHqStoreCatalog(token, storeId)
       .then((result) => {
+        if (version !== storeReadVersion.current || selectedStore.current !== storeId) return;
         setItems(result.items);
         setStatus(
           result.hasMore ? '仅显示前 30 条，请使用门店端分页继续查看' : '已加载当前门店商品资料',
         );
       })
       .catch(() => {
+        if (version !== storeReadVersion.current || selectedStore.current !== storeId) return;
         setItems([]);
         setStatus('无法读取门店商品资料');
       });
+    return () => {
+      storeReadVersion.current++;
+    };
   }, [token, storeId, reloadNonce]);
 
   async function openLatest(item: StoreCatalogItem) {
+    const openingStore = storeId;
+    const version = storeReadVersion.current;
     setStatus('正在读取商品最新版本…');
     try {
-      const result = await listHqStoreCatalog(token, storeId);
+      const result = await listHqStoreCatalog(token, openingStore);
+      if (version !== storeReadVersion.current || selectedStore.current !== openingStore) return;
       const current = result.items.find((candidate) => candidate.skuId === item.skuId);
       if (!current) {
         setStatus('商品已不在当前门店列表中，请重新加载。');
@@ -297,6 +398,7 @@ function HqStoreCatalogEditor({ token }: { token: string }) {
       setEditing(current);
       setStatus('已读取商品最新版本，可开始编辑。');
     } catch (error) {
+      if (version !== storeReadVersion.current || selectedStore.current !== openingStore) return;
       setStatus(error instanceof Error ? error.message : '读取最新资料失败');
     }
   }
@@ -305,15 +407,18 @@ function HqStoreCatalogEditor({ token }: { token: string }) {
     <section className="panel">
       <h2>总部跨门店商品资料</h2>
       <p className="muted">
-        总部可编辑共享商品资料及指定门店的货架、备注和陈列信息。保存共享字段前会显示影响范围。
+        总部可编辑共享商品资料及指定门店的独立售价、货架、备注和陈列信息。保存共享字段前会显示影响范围。
       </p>
       <label>
         管理门店
         <select
           value={storeId}
           onChange={(event) => {
+            storeReadVersion.current++;
+            selectedStore.current = event.target.value;
             setStoreId(event.target.value);
             setEditing(null);
+            setItems([]);
           }}
         >
           {stores.map((store) => (
@@ -330,7 +435,7 @@ function HqStoreCatalogEditor({ token }: { token: string }) {
             <tr>
               <th>商品</th>
               <th>ISBN / SKU</th>
-              <th>价格</th>
+              <th>本店售价</th>
               <th>本店备注</th>
               <th>操作</th>
             </tr>
@@ -506,7 +611,7 @@ function HqStoreCatalogForm({
         </>
       )}
       <label>
-        价格（分）
+        本店售价（分）
         <input
           type="number"
           min="0"
@@ -549,6 +654,7 @@ function HqStoreCatalogForm({
 function ProductForm({
   initial,
   token,
+  staffAccountId,
   onOpenExisting,
   onCancel,
   onReload,
@@ -556,6 +662,7 @@ function ProductForm({
 }: {
   initial: Product | AdminProductInput;
   token: string;
+  staffAccountId: string;
   onOpenExisting: (productId: string) => Promise<void>;
   onCancel: () => void;
   onReload: () => void;
@@ -564,13 +671,14 @@ function ProductForm({
     requestKey: string,
   ) => Promise<void>;
 }) {
-  const [requestKey] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
+  const [hasPendingDraft, setHasPendingDraft] = useState(false);
   const editingExisting = 'productVersion' in initial;
   const [v, setV] = useState<AdminProductInput>({
     name: initial.name,
     description: initial.description,
     coverUrl: initial.coverUrl,
+    mediaUrls: initial.mediaUrls ?? [],
     status: initial.status,
     book: initial.book,
     sku: initial.sku,
@@ -586,6 +694,11 @@ function ProductForm({
         }
       : {}),
   });
+  const [mediaText, setMediaText] = useState(() => (initial.mediaUrls ?? []).join('\n'));
+  const parsedMediaUrls = mediaText
+    .split(/\r?\n/u)
+    .map((url) => url.trim())
+    .filter(Boolean);
   const [isBook, setIsBook] = useState(initial.book !== null);
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
@@ -608,6 +721,37 @@ function ProductForm({
     setLookingUp(false);
   }
 
+  function restoreDraft() {
+    if (editingExisting) return;
+    try {
+      const pending = pendingHqDraft(staffAccountId);
+      if (!pending) {
+        setHasPendingDraft(false);
+        return;
+      }
+      invalidateLookup();
+      setV({
+        ...pending.input,
+        sku: { ...pending.input.sku, code: pending.input.sku.code ?? '' },
+      });
+      setMediaText((pending.input.mediaUrls ?? []).join('\n'));
+      setIsBook(Boolean(pending.input.book));
+      setPriceYuan((pending.input.sku.priceMinor / 100).toFixed(2));
+      setExistingBook(false);
+      setExistingProductId(null);
+      setLookupStatus('');
+      setHasPendingDraft(true);
+      setError('已恢复总部上次未确认的草稿；请核对后使用原请求重试。');
+    } catch (error) {
+      setHasPendingDraft(true);
+      setError(error instanceof Error ? error.message : '总部待确认商品草稿读取失败');
+    }
+  }
+
+  useEffect(() => {
+    if (!editingExisting) restoreDraft();
+  }, [editingExisting, staffAccountId]);
+
   function updateBook(field: 'title' | 'author' | 'isbn' | 'publisher', value: string) {
     invalidateLookup();
     setV((current) => ({
@@ -628,7 +772,7 @@ function ProductForm({
   }
 
   async function lookupBook() {
-    if (!lookupPolicy.canLookUp) return;
+    if (!lookupPolicy.canLookUp || hasPendingDraft) return;
     const request = lookupSequence.current.start();
     const raw = v.book?.isbn ?? '';
     const isbn = normalizeIsbn(raw);
@@ -698,38 +842,68 @@ function ProductForm({
       setError('价格请输入 0.00 至 21474836.47 元，最多两位小数。');
       return;
     }
+    if (
+      parsedMediaUrls.length > 12 ||
+      new Set(parsedMediaUrls).size !== parsedMediaUrls.length ||
+      parsedMediaUrls.some((url) => !isPreviewableProductImage(url))
+    ) {
+      setError('商品详情图片最多 12 张，不能重复；只能使用无签名参数的公开 HTTPS 图片地址。');
+      return;
+    }
     if (isBook && !v.book?.isbn) {
       setError('图书编码为必填项。');
       return;
     }
-    const next = {
-      ...v,
-      ...(isBook && !editingExisting ? { status: 'DRAFT' as const } : {}),
-      sku: {
-        ...v.sku,
-        priceMinor: nextPriceMinor,
-        ...(isBook && !editingExisting ? { availableForSale: false } : {}),
+    const next = applyCatalogDraftDefaults(
+      {
+        ...v,
+        mediaUrls: parsedMediaUrls,
+        sku: { ...v.sku, priceMinor: nextPriceMinor },
       },
-    };
+      editingExisting,
+    );
     setSaving(true);
+    let draftKey: string | null = null;
     try {
+      const submitProduct = async (input: AdminProductInput) => {
+        if (editingExisting) {
+          await onSave(input, crypto.randomUUID());
+          return;
+        }
+        const pending = reserveHqDraft(staffAccountId, input);
+        draftKey = pending.requestKey;
+        setHasPendingDraft(true);
+        await onSave(pending.input, pending.requestKey);
+        clearHqDraft(staffAccountId, pending.requestKey);
+        setHasPendingDraft(false);
+      };
       if (!isBook) {
         const nonBook = { ...next };
         nonBook.book = null;
         delete nonBook.expectedBookVersion;
         delete nonBook.expectedEditionVersion;
-        await onSave(nonBook, requestKey);
+        await submitProduct(nonBook);
       } else {
         const bookInput = { ...next, name: next.book?.title ?? next.name };
-        await onSave(
-          {
-            ...bookInput,
-            sku: editingExisting ? bookInput.sku : { ...bookInput.sku, code: undefined },
-          },
-          requestKey,
-        );
+        await submitProduct({
+          ...bookInput,
+          sku: editingExisting ? bookInput.sku : { ...bookInput.sku, code: undefined },
+        });
       }
     } catch (reason) {
+      if (
+        draftKey &&
+        reason instanceof CatalogApiError &&
+        [400, 401, 403, 409, 422].includes(reason.status)
+      ) {
+        try {
+          clearHqDraft(staffAccountId, draftKey);
+          setHasPendingDraft(false);
+        } catch {
+          setError('商品创建已被拒绝，但本地待确认记录无法清除，请停止并核对。');
+          return;
+        }
+      }
       if (reason instanceof CatalogApiError && reason.status === 409) {
         setStale(true);
         setError(reason.message || '商品或图书资料冲突，不能覆盖。');
@@ -737,7 +911,9 @@ function ProductForm({
         setError(
           reason instanceof CatalogApiError
             ? reason.message
-            : '保存失败，请检查字段、权限或输入内容。',
+            : reason instanceof Error
+              ? reason.message
+              : '保存结果未确认；原请求已保留，请勿创建新的重复草稿。',
         );
       }
     } finally {
@@ -747,6 +923,14 @@ function ProductForm({
   return (
     <form className="cms-form" onSubmit={(e) => void submit(e)}>
       <h3>{'id' in initial ? '编辑商品' : '新增商品'}</h3>
+      {!editingExisting && hasPendingDraft && (
+        <p>
+          上次草稿创建结果未确认，请勿重新生成请求。
+          <button type="button" disabled={saving} onClick={restoreDraft}>
+            恢复上次提交内容
+          </button>
+        </p>
+      )}
       <label>
         {!(!editingExisting && isBook) && (
           <>
@@ -784,10 +968,40 @@ function ProductForm({
         />
       </label>
       <label>
+        详情图片（每行一张，最多 12 张；仅使用已上传的公开 HTTPS 地址）
+        <textarea
+          aria-label="商品详情图片地址"
+          rows={5}
+          value={mediaText}
+          onChange={(event) => {
+            invalidateLookup();
+            setMediaText(event.target.value);
+          }}
+        />
+      </label>
+      {!!parsedMediaUrls.length && (
+        <div aria-label="商品详情图片预览" className="product-image-previews">
+          {parsedMediaUrls.map((url, index) =>
+            isPreviewableProductImage(url) ? (
+              <img
+                key={`${index}:${url}`}
+                src={url}
+                alt={`商品详情图 ${index + 1}`}
+                loading="lazy"
+              />
+            ) : (
+              <span key={`${index}:${url}`} role="status">
+                第 {index + 1} 张图片地址无效
+              </span>
+            ),
+          )}
+        </div>
+      )}
+      <label>
         状态
         <select
           value={v.status}
-          disabled={!editingExisting && isBook}
+          disabled={!editingExisting}
           onChange={(e) => {
             invalidateLookup();
             setV({
@@ -901,7 +1115,7 @@ function ProductForm({
         />
       </label>
       <label>
-        价格（人民币元）
+        SKU 参考价（人民币元，不覆盖门店售价）
         <input
           inputMode="decimal"
           required

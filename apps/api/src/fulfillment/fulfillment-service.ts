@@ -9,6 +9,7 @@ import type {
 } from '@xiaohai/contracts/fulfillment';
 import {
   cartItems,
+  foodBatches,
   carts,
   deliveries,
   deliveryEvents,
@@ -62,12 +63,18 @@ export class FulfillmentService {
     private readonly deliveryProvider: DeliveryProvider,
   ) {}
 
-  async quote(consumerUserId: string, input: FulfillmentQuoteRequest) {
-    const cart = await this.commerce.getCart(consumerUserId);
+  async quote(
+    consumerUserId: string,
+    input: FulfillmentQuoteRequest,
+    query: Database | Transaction = this.db,
+    preparedCart?: Awaited<ReturnType<CommerceService['getCart']>>,
+  ) {
+    const cart =
+      preparedCart ?? (await this.commerce.getCart(consumerUserId, input.storeId, query));
     if (!cart.items.length) throw new FulfillmentError('CONFLICT');
     if (cart.items.some((item) => !item.availableForSale)) throw new FulfillmentError('CONFLICT');
 
-    const store = await this.requireActiveStore(input.storeId);
+    const store = await this.requireActiveStore(input.storeId, query);
     if (input.method === 'PICKUP') {
       return {
         method: input.method,
@@ -79,8 +86,8 @@ export class FulfillmentService {
       };
     }
 
-    const address = await this.requireAddress(consumerUserId, input.addressId!);
-    const zone = await this.resolveDeliveryZone(input.storeId, address);
+    const address = await this.requireAddress(consumerUserId, input.addressId!, query);
+    const zone = await this.resolveDeliveryZone(input.storeId, address, query);
     return {
       method: input.method,
       store,
@@ -99,6 +106,7 @@ export class FulfillmentService {
           storeId: input.storeId,
           addressId: input.method === 'DELIVERY' ? input.addressId : null,
           referralCode: input.referralCode ?? null,
+          expectedTotalMinor: input.expectedTotalMinor ?? null,
         }),
       )
       .digest('hex');
@@ -138,9 +146,14 @@ export class FulfillmentService {
 
       // Read the cart and quote only AFTER acquiring the consumer checkout lock.
       // A duplicate key replays above; a new key sees an empty cart after the first commit.
-      const quote = await this.quote(consumerUserId, input);
-      const cart = await this.commerce.getCart(consumerUserId);
-      const skuRows = await this.db
+      const initialCart = await this.commerce.getCart(consumerUserId, undefined, tx);
+      // Inventory is always locked before local price rows, matching Staff edits.
+      await reserveSaleInventory(tx, input.storeId, initialCart.items);
+      const cart = await this.commerce.getCart(consumerUserId, input.storeId, tx, true);
+      const quote = await this.quote(consumerUserId, input, tx, cart);
+      if (input.expectedTotalMinor !== undefined && input.expectedTotalMinor !== quote.totalMinor)
+        throw new FulfillmentError('CONFLICT');
+      const skuRows = await tx
         .select({ id: skus.id, code: skus.code })
         .from(skus)
         .where(
@@ -154,11 +167,11 @@ export class FulfillmentService {
 
       const address =
         input.method === 'DELIVERY'
-          ? await this.requireAddress(consumerUserId, input.addressId!)
+          ? await this.requireAddress(consumerUserId, input.addressId!, tx)
           : null;
       const zone =
         input.method === 'DELIVERY'
-          ? await this.resolveDeliveryZone(input.storeId, address!)
+          ? await this.resolveDeliveryZone(input.storeId, address!, tx)
           : null;
 
       const [cartRow] = await tx
@@ -167,8 +180,6 @@ export class FulfillmentService {
         .where(eq(carts.consumerUserId, consumerUserId))
         .limit(1);
       if (!cartRow) throw new FulfillmentError('CONFLICT');
-
-      await reserveSaleInventory(tx, input.storeId, cart.items);
 
       const orderId = randomUUID();
       await tx.insert(orders).values({
@@ -321,7 +332,7 @@ export class FulfillmentService {
     await this.db.transaction(async (tx) => {
       const { order, pickup } = await lockPickup(tx, orderId);
       if (!order || !pickup) throw new FulfillmentError('NOT_FOUND');
-      await this.requireStoreAccess(context, pickup.storeId);
+      await this.requireStoreAccess(context, pickup.storeId, tx);
       if (order.status === 'PICKUP_READY') return;
       if (order.status !== 'PAID' || pickup.status !== 'ISSUED')
         throw new FulfillmentError('INVALID_STATE');
@@ -342,7 +353,7 @@ export class FulfillmentService {
     await this.db.transaction(async (tx) => {
       const { order, pickup } = await lockPickup(tx, orderId);
       if (!order || !pickup) throw new FulfillmentError('NOT_FOUND');
-      await this.requireStoreAccess(context, pickup.storeId);
+      await this.requireStoreAccess(context, pickup.storeId, tx);
       if (pickup.status === 'VERIFIED' && order.status === 'COMPLETED') return;
       if (order.status !== 'PICKUP_READY' || pickup.status !== 'ISSUED')
         throw new FulfillmentError('INVALID_STATE');
@@ -457,7 +468,7 @@ export class FulfillmentService {
         .where(eq(deliveries.orderId, orderId))
         .limit(1);
       if (!order || !delivery) throw new FulfillmentError('NOT_FOUND');
-      await this.requireStoreAccess(context, delivery.storeId);
+      await this.requireStoreAccess(context, delivery.storeId, tx);
       if (delivery.status === 'DELIVERED' && order.status === 'COMPLETED') return;
       if (delivery.status !== 'DISPATCHED' || order.status !== 'DELIVERING')
         throw new FulfillmentError('INVALID_STATE');
@@ -542,8 +553,8 @@ export class FulfillmentService {
     };
   }
 
-  private async requireActiveStore(storeId: string) {
-    const [store] = await this.db
+  private async requireActiveStore(storeId: string, query: Database | Transaction = this.db) {
+    const [store] = await query
       .select({ id: stores.id, name: stores.name, status: stores.operationalStatus })
       .from(stores)
       .where(eq(stores.id, storeId))
@@ -552,8 +563,12 @@ export class FulfillmentService {
     return { id: store.id, name: store.name };
   }
 
-  private async requireAddress(consumerUserId: string, addressId: string) {
-    const [address] = await this.db
+  private async requireAddress(
+    consumerUserId: string,
+    addressId: string,
+    query: Database | Transaction = this.db,
+  ) {
+    const [address] = await query
       .select()
       .from(userAddresses)
       .where(and(eq(userAddresses.id, addressId), eq(userAddresses.consumerUserId, consumerUserId)))
@@ -562,8 +577,12 @@ export class FulfillmentService {
     return address;
   }
 
-  private async resolveDeliveryZone(storeId: string, address: typeof userAddresses.$inferSelect) {
-    const rows = await this.db
+  private async resolveDeliveryZone(
+    storeId: string,
+    address: typeof userAddresses.$inferSelect,
+    query: Database | Transaction = this.db,
+  ) {
+    const rows = await query
       .select()
       .from(deliveryZones)
       .where(
@@ -583,8 +602,12 @@ export class FulfillmentService {
     return zone;
   }
 
-  private async requireStoreAccess(context: StaffAuthorizationContext, storeId: string) {
-    const [store] = await this.db
+  private async requireStoreAccess(
+    context: StaffAuthorizationContext,
+    storeId: string,
+    query: Database | Transaction = this.db,
+  ) {
+    const [store] = await query
       .select({ id: stores.id, regionId: stores.regionId, franchiseeId: stores.franchiseeId })
       .from(stores)
       .where(eq(stores.id, storeId))
@@ -628,6 +651,14 @@ async function reserveSaleInventory(
     await tx.execute(
       sql`select 1 from store_inventory where store_id=${storeId} and sku_id=${item.skuId} for update`,
     );
+    // A food intake may have committed while waiting for this inventory lock.
+    // The food marker must be checked only AFTER the lock is acquired.
+    const [food] = await tx
+      .select({ id: foodBatches.id })
+      .from(foodBatches)
+      .where(eq(foodBatches.skuId, item.skuId))
+      .limit(1);
+    if (food) throw new FulfillmentError('INVALID_STATE');
     const [balance] = await tx
       .select()
       .from(storeInventory)
@@ -668,6 +699,12 @@ async function deductSaleInventory(
     await tx.execute(
       sql`select 1 from store_inventory where store_id=${storeId} and sku_id=${item.skuId} for update`,
     );
+    const [food] = await tx
+      .select({ id: foodBatches.id })
+      .from(foodBatches)
+      .where(eq(foodBatches.skuId, item.skuId))
+      .limit(1);
+    if (food) throw new FulfillmentError('INVALID_STATE');
     const [balance] = await tx
       .select()
       .from(storeInventory)

@@ -54,6 +54,8 @@ export const catalogProductSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   coverUrl: z.string().nullable(),
+  /** Ordered, public product detail images; omitted by older catalog APIs. */
+  mediaUrls: z.array(z.url().max(2048)).max(12).optional(),
   title: z.string().nullable(),
   author: z.string().nullable(),
   isbn: z.string().nullable(),
@@ -166,6 +168,8 @@ const adminProductFieldsSchema = z
     name: z.string().trim().min(1).max(160),
     description: z.string().trim().max(4000).nullable().optional(),
     coverUrl: z.url().max(2048).nullable().optional(),
+    /** Stable, ordered detail photos. Omitted means leave existing photos unchanged. */
+    mediaUrls: z.array(z.url().max(2048)).max(12).optional(),
     status: productStatusSchema,
     book: z
       .object({
@@ -202,6 +206,50 @@ export const adminProductUpdateInputSchema = adminProductFieldsSchema.extend({
 export const adminProductUpdateSchema = adminProductUpdateInputSchema;
 /** @deprecated Use the explicit create/update schemas at API boundaries. */
 export const adminProductInputSchema = adminProductCreateInputSchema;
+/** Store and HQ photo uploads share a strict, draft-only contract. */
+export const merchantProductImageUploadSchema = z
+  .object({
+    expectedProductVersion: z.number().int().nonnegative(),
+    mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    base64: z.string().min(1).max(2_796_208),
+  })
+  .strict();
+export const merchantProductImageUploadResultSchema = z.object({
+  imageId: z.uuid(),
+  url: z.url(),
+  coverUrl: z.url().nullable(),
+  productVersion: z.number().int().nonnegative(),
+  duplicate: z.boolean(),
+});
+export type MerchantProductImageUpload = z.infer<typeof merchantProductImageUploadSchema>;
+
+/** IDs, never caller-supplied URLs, define the final order and cover. */
+export const merchantProductGalleryUpdateSchema = z
+  .object({
+    expectedProductVersion: z.number().int().nonnegative(),
+    imageIds: z.array(z.uuid()).max(12),
+    coverImageId: z.uuid().nullable(),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    if (
+      new Set(input.imageIds).size !== input.imageIds.length ||
+      (input.imageIds.length === 0) !== (input.coverImageId === null) ||
+      (input.coverImageId !== null && !input.imageIds.includes(input.coverImageId))
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'Invalid gallery order or cover' });
+    }
+  });
+export const merchantProductGalleryResponseSchema = z.object({
+  productId: z.uuid(),
+  productVersion: z.number().int().nonnegative(),
+  productStatus: productStatusSchema,
+  coverUrl: z.string().nullable(),
+  images: z.array(z.object({ id: z.uuid(), url: z.string(), displayOrder: z.number().int() })),
+});
+export type MerchantProductGalleryUpdate = z.infer<typeof merchantProductGalleryUpdateSchema>;
+export type MerchantProductGallery = z.infer<typeof merchantProductGalleryResponseSchema>;
+
 export const adminProductSchema = adminProductCreateInputSchema.extend({
   id: z.uuid(),
   skuId: z.uuid(),
@@ -243,6 +291,7 @@ export const storeCatalogItemSchema = z.object({
   storeId: z.uuid(),
   productId: z.uuid(),
   productName: z.string(),
+  description: z.string().nullable().default(null),
   productStatus: productStatusSchema,
   coverUrl: z.string().nullable(),
   bookTitle: z.string().nullable(),
@@ -288,6 +337,12 @@ export const storeCatalogEditRequestSchema = z
     expectedSkuVersion: z.number().int().nonnegative(),
     expectedLocalVersion: z.number().int().nonnegative(),
     productName: z.string().trim().min(1).max(160).optional(),
+    description: z.string().trim().max(4000).nullable().optional(),
+    productStatus: productStatusSchema.optional(),
+    skuCode: z.string().trim().min(1).max(80).optional(),
+    skuName: z.string().trim().min(1).max(120).optional(),
+    skuStatus: skuStatusSchema.optional(),
+    availableForSale: z.boolean().optional(),
     bookTitle: z.string().trim().min(1).max(200).optional(),
     author: z.string().trim().min(1).max(160).optional(),
     publisher: editableText(160),
@@ -301,6 +356,12 @@ export const storeCatalogEditRequestSchema = z
   .superRefine((value, ctx) => {
     const fields = [
       'productName',
+      'description',
+      'productStatus',
+      'skuCode',
+      'skuName',
+      'skuStatus',
+      'availableForSale',
       'bookTitle',
       'author',
       'publisher',

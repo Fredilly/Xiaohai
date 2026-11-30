@@ -36,7 +36,13 @@ type Source = {
   skuId: string;
   productId: string;
   productName: string;
+  description: string | null;
   productVersion: number;
+  productStatus: 'DRAFT' | 'ACTIVE' | 'INACTIVE';
+  skuCode: string;
+  skuName: string;
+  skuStatus: 'ACTIVE' | 'INACTIVE';
+  availableForSale: boolean;
   bookId: string | null;
   bookTitle: string | null;
   bookVersion: number | null;
@@ -71,18 +77,30 @@ export class CatalogEditService {
     skuId: string,
     input: StoreCatalogEditRequest,
     actorStaffAccountId: string,
-    sharedAllowed = false,
+    sharedAllowed: boolean | 'STORE_ONLY' = false,
   ) {
     const source = await this.loadSource(this.db, storeId, skuId);
     if (!source) throw new CatalogEditError('NOT_FOUND');
     const canonicalInput = this.canonicalizeIsbn(source, input);
     this.assertExpectedVersions(source, canonicalInput);
+    this.assertPublicationState(source, canonicalInput);
+    await this.assertStorePublicationScope(this.db, source, canonicalInput, sharedAllowed);
     const changed = this.changedFields(source, canonicalInput);
     const sharedFields = changed.filter((field) => !isLocalField(field));
     if (sharedFields.length && !sharedAllowed) throw new CatalogEditError('SHARED_FORBIDDEN');
     const affectedStoreIds = sharedFields.length
       ? await this.findAffectedStores(this.db, source, sharedFields)
       : [storeId];
+    // Store editors may modify shared master fields only when the entire
+    // affected graph belongs to their authorized store. HQ still uses the
+    // independently reviewed multi-store impact acknowledgement path.
+    if (
+      sharedFields.length &&
+      sharedAllowed === 'STORE_ONLY' &&
+      (affectedStoreIds.length !== 1 || affectedStoreIds[0] !== storeId)
+    ) {
+      throw new CatalogEditError('SHARED_FORBIDDEN');
+    }
     const impact = { sharedFields, affectedStoreCount: affectedStoreIds.length, affectedStoreIds };
     return {
       impact,
@@ -98,7 +116,7 @@ export class CatalogEditService {
     actorStaffAccountId: string,
     requestId: string,
     input: StoreCatalogEditRequest,
-    sharedAllowed = false,
+    sharedAllowed: boolean | 'STORE_ONLY' = false,
     previewToken?: string,
   ) {
     try {
@@ -130,6 +148,8 @@ export class CatalogEditService {
           throw new CatalogEditError('CONFLICT');
         const canonicalInput = this.canonicalizeIsbn(source, input);
         this.assertExpectedVersions(source, canonicalInput);
+        this.assertPublicationState(source, canonicalInput);
+        await this.assertStorePublicationScope(tx, source, canonicalInput, sharedAllowed);
 
         const changed = this.changedFields(source, canonicalInput);
         if (!changed.length) return { impact: emptyImpact(), changed };
@@ -142,6 +162,16 @@ export class CatalogEditService {
         const affectedStoreIds = sharedFields.length
           ? await this.findAffectedStores(tx, source, sharedFields)
           : [storeId];
+        if (
+          sharedFields.length &&
+          sharedAllowed === 'STORE_ONLY' &&
+          (affectedStoreIds.length !== 1 || affectedStoreIds[0] !== storeId)
+        ) {
+          // Recheck AFTER locking every related product/SKU and the inventory
+          // association graph: a newly attached store may never be edited
+          // through a stale earlier single-store preview.
+          throw new CatalogEditError('SHARED_FORBIDDEN');
+        }
         if (sharedFields.length) {
           const impact = {
             sharedFields,
@@ -156,17 +186,23 @@ export class CatalogEditService {
           }
         }
 
-        if (changed.includes('productName')) {
-          await this.updateProduct(tx, source, canonicalInput.productName!);
+        if (
+          changed.some((field) => ['productName', 'description', 'productStatus'].includes(field))
+        ) {
+          await this.updateProduct(tx, source, canonicalInput);
+        }
+        if (
+          changed.some((field) =>
+            ['skuCode', 'skuName', 'skuStatus', 'availableForSale'].includes(field),
+          )
+        ) {
+          await this.updateSku(tx, source, canonicalInput);
         }
         if (changed.includes('bookTitle') || changed.includes('author')) {
           await this.updateBook(tx, source, canonicalInput);
         }
         if (changed.includes('publisher') || changed.includes('isbn')) {
           await this.updateEdition(tx, source, canonicalInput);
-        }
-        if (changed.includes('priceMinor')) {
-          await this.updateSku(tx, source, canonicalInput.priceMinor!);
         }
         if (changed.some(isLocalField)) {
           await this.updateLocalMetadata(tx, source, canonicalInput);
@@ -294,6 +330,12 @@ export class CatalogEditService {
       'expectedSkuVersion',
       'expectedLocalVersion',
       'productName',
+      'description',
+      'productStatus',
+      'skuCode',
+      'skuName',
+      'skuStatus',
+      'availableForSale',
       'bookTitle',
       'author',
       'publisher',
@@ -345,7 +387,13 @@ export class CatalogEditService {
         skuId: skus.id,
         productId: products.id,
         productName: products.name,
+        description: products.description,
         productVersion: products.version,
+        productStatus: products.status,
+        skuCode: skus.code,
+        skuName: skus.name,
+        skuStatus: skus.status,
+        availableForSale: skus.availableForSale,
         bookId: books.id,
         bookTitle: books.title,
         bookVersion: books.version,
@@ -355,7 +403,7 @@ export class CatalogEditService {
         publisher: bookEditions.publisher,
         isbn: bookEditions.isbn,
         skuVersion: skus.version,
-        priceMinor: skus.priceMinor,
+        priceMinor: sql<number>`coalesce(${storeCatalogMetadata.storePriceMinor}, ${skus.priceMinor})`,
         localVersion: storeCatalogMetadata.version,
         shelfLocation: storeCatalogMetadata.shelfLocation,
         storeNote: storeCatalogMetadata.storeNote,
@@ -377,7 +425,12 @@ export class CatalogEditService {
       .for('update', { of: storeInventory })
       .limit(1);
     if (!row) return null;
-    return { ...row, localVersion: row.localVersion ?? 0 };
+    return {
+      ...row,
+      productStatus: row.productStatus as Source['productStatus'],
+      skuStatus: row.skuStatus as Source['skuStatus'],
+      localVersion: row.localVersion ?? 0,
+    };
   }
 
   private assertExpectedVersions(source: Source, input: StoreCatalogEditRequest) {
@@ -409,10 +462,59 @@ export class CatalogEditService {
     return { ...input, isbn };
   }
 
+  private assertPublicationState(source: Source, input: StoreCatalogEditRequest) {
+    if (
+      input.productStatus === undefined &&
+      input.skuStatus === undefined &&
+      input.availableForSale === undefined
+    )
+      return;
+    const available = input.availableForSale ?? source.availableForSale;
+    const productStatus = input.productStatus ?? source.productStatus;
+    const skuStatus = input.skuStatus ?? source.skuStatus;
+    if (available && (productStatus !== 'ACTIVE' || skuStatus !== 'ACTIVE')) {
+      throw new CatalogEditError('INVALID_REFERENCE');
+    }
+  }
+
+  private async assertStorePublicationScope(
+    tx: QueryContext,
+    source: Source,
+    input: StoreCatalogEditRequest,
+    scope: boolean | 'STORE_ONLY',
+  ) {
+    if (
+      scope !== 'STORE_ONLY' ||
+      input.productStatus !== 'ACTIVE' ||
+      source.productStatus === 'ACTIVE'
+    )
+      return;
+    // Activating a product exposes ALL of its active SKUs, not only the SKU
+    // selected in the store editor. Require an unambiguous single-SKU draft.
+    const related = await tx
+      .select({ id: skus.id })
+      .from(skus)
+      .where(eq(skus.productId, source.productId))
+      .limit(2);
+    if (related.length !== 1 || related[0]?.id !== source.skuId) {
+      throw new CatalogEditError('SHARED_FORBIDDEN');
+    }
+  }
+
   private changedFields(source: Source, input: StoreCatalogEditRequest): string[] {
     const changed: string[] = [];
     if (input.productName !== undefined && input.productName !== source.productName)
       changed.push('productName');
+    if (input.description !== undefined && input.description !== source.description)
+      changed.push('description');
+    if (input.productStatus !== undefined && input.productStatus !== source.productStatus)
+      changed.push('productStatus');
+    if (input.skuCode !== undefined && input.skuCode !== source.skuCode) changed.push('skuCode');
+    if (input.skuName !== undefined && input.skuName !== source.skuName) changed.push('skuName');
+    if (input.skuStatus !== undefined && input.skuStatus !== source.skuStatus)
+      changed.push('skuStatus');
+    if (input.availableForSale !== undefined && input.availableForSale !== source.availableForSale)
+      changed.push('availableForSale');
     if (input.bookTitle !== undefined && input.bookTitle !== source.bookTitle)
       changed.push('bookTitle');
     if (input.author !== undefined && input.author !== source.author) changed.push('author');
@@ -430,12 +532,36 @@ export class CatalogEditService {
     return changed;
   }
 
-  private async updateProduct(tx: Tx, source: Source, name: string) {
+  private async updateProduct(tx: Tx, source: Source, input: StoreCatalogEditRequest) {
     const [updated] = await tx
       .update(products)
-      .set({ name, version: sql`${products.version} + 1`, updatedAt: new Date() })
+      .set({
+        ...(input.productName !== undefined ? { name: input.productName } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.productStatus !== undefined ? { status: input.productStatus } : {}),
+        version: sql`${products.version} + 1`,
+        updatedAt: new Date(),
+      })
       .where(and(eq(products.id, source.productId), eq(products.version, source.productVersion)))
       .returning({ id: products.id });
+    if (!updated) throw new CatalogEditError('CONFLICT');
+  }
+
+  private async updateSku(tx: Tx, source: Source, input: StoreCatalogEditRequest) {
+    const [updated] = await tx
+      .update(skus)
+      .set({
+        ...(input.skuCode !== undefined ? { code: input.skuCode } : {}),
+        ...(input.skuName !== undefined ? { name: input.skuName } : {}),
+        ...(input.skuStatus !== undefined ? { status: input.skuStatus } : {}),
+        ...(input.availableForSale !== undefined
+          ? { availableForSale: input.availableForSale }
+          : {}),
+        version: sql`${skus.version} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(skus.id, source.skuId), eq(skus.version, source.skuVersion)))
+      .returning({ id: skus.id });
     if (!updated) throw new CatalogEditError('CONFLICT');
   }
 
@@ -471,15 +597,6 @@ export class CatalogEditService {
     if (!updated) throw new CatalogEditError('CONFLICT');
   }
 
-  private async updateSku(tx: Tx, source: Source, priceMinor: number) {
-    const [updated] = await tx
-      .update(skus)
-      .set({ priceMinor, version: sql`${skus.version} + 1`, updatedAt: new Date() })
-      .where(and(eq(skus.id, source.skuId), eq(skus.version, source.skuVersion)))
-      .returning({ id: skus.id });
-    if (!updated) throw new CatalogEditError('CONFLICT');
-  }
-
   private async updateLocalMetadata(tx: Tx, source: Source, input: StoreCatalogEditRequest) {
     await tx
       .insert(storeCatalogMetadata)
@@ -488,6 +605,7 @@ export class CatalogEditService {
     const [updated] = await tx
       .update(storeCatalogMetadata)
       .set({
+        ...(input.priceMinor !== undefined ? { storePriceMinor: input.priceMinor } : {}),
         ...(input.shelfLocation !== undefined ? { shelfLocation: input.shelfLocation } : {}),
         ...(input.storeNote !== undefined ? { storeNote: input.storeNote } : {}),
         ...(input.displayInfo !== undefined ? { displayInfo: input.displayInfo } : {}),
@@ -507,8 +625,15 @@ export class CatalogEditService {
 
   private async findAffectedStores(tx: QueryContext, source: Source, fields: string[]) {
     const conditions = [];
-    if (fields.includes('productName')) conditions.push(eq(skus.productId, source.productId));
-    if (fields.includes('priceMinor')) conditions.push(eq(skus.id, source.skuId));
+    if (fields.some((field) => ['productName', 'description', 'productStatus'].includes(field)))
+      conditions.push(eq(skus.productId, source.productId));
+    if (
+      fields.some((field) =>
+        ['skuCode', 'skuName', 'skuStatus', 'availableForSale'].includes(field),
+      )
+    ) {
+      conditions.push(eq(skus.id, source.skuId));
+    }
     // Book title and author live on books and affect every edition of that book.
     if (source.bookId && fields.some((field) => ['bookTitle', 'author'].includes(field))) {
       conditions.push(eq(bookEditions.bookId, source.bookId));
@@ -531,7 +656,7 @@ export class CatalogEditService {
 }
 
 function isLocalField(field: string) {
-  return ['shelfLocation', 'storeNote', 'displayInfo'].includes(field);
+  return ['priceMinor', 'shelfLocation', 'storeNote', 'displayInfo'].includes(field);
 }
 
 function hasAny(input: StoreCatalogEditRequest, ...fields: Array<keyof StoreCatalogEditRequest>) {

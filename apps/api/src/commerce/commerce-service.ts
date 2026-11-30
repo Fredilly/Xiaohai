@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import type {
   AddressInput,
@@ -9,6 +10,7 @@ import type {
 import { isValidIsbn, normalizeIsbn } from '@xiaohai/contracts/commerce';
 import {
   bookEditions,
+  foodBatches,
   books,
   cartItems,
   carts,
@@ -17,9 +19,11 @@ import {
   orderItems,
   orders,
   pickupCodes,
+  productMedia,
   products,
   skus,
   storeInventory,
+  storeCatalogMetadata,
   userAddresses,
   auditLogs,
 } from '@xiaohai/db';
@@ -29,9 +33,47 @@ import {
   signLegacyPreview,
   verifyLegacyPreview,
 } from './hq-catalog-impact.js';
+import { publicProductGalleryUrls } from './product-public-media.js';
 
 type Db = ReturnType<typeof createDatabase>['db'];
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+function validateProductMediaUrls(urls: string[] | undefined): void {
+  if (!urls) return;
+  if (
+    urls.length > 12 ||
+    new Set(urls).size !== urls.length ||
+    !urls.every(isPublicProductImageUrl)
+  ) {
+    throw new CommerceError(
+      'INVALID_INPUT',
+      'Product image URLs must be distinct stable public HTTPS links',
+    );
+  }
+}
+
+export function isPublicProductImageUrl(value: string): boolean {
+  if (value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      Boolean(url.hostname) &&
+      isIP(url.hostname.replace(/^\[|\]$/g, '')) === 0 &&
+      url.hostname !== 'localhost' &&
+      !url.hostname.endsWith('.localhost') &&
+      !url.hostname.endsWith('.invalid') &&
+      !url.hostname.endsWith('.local') &&
+      !url.hostname.endsWith('.internal')
+    );
+  } catch {
+    return false;
+  }
+}
 function isBookEditionUniqueViolation(error: unknown) {
   const candidate =
     error && typeof error === 'object' && 'cause' in error
@@ -90,100 +132,198 @@ export class CommerceService {
             : undefined,
         ),
       );
-    return { products: groupCatalog(rows) };
+    const catalog = groupCatalog(rows);
+    const blocked = await this.foodCheckoutBlockedSkuIds(
+      catalog.flatMap((product) => product.skus.map((sku) => sku.id)),
+    );
+    return {
+      products: catalog.map((product) => ({
+        ...product,
+        skus: product.skus.map((sku) => ({
+          ...sku,
+          availableForSale: sku.availableForSale && !blocked.has(sku.id),
+        })),
+      })),
+    };
   }
 
   async getProduct(id: string) {
-    const result = await this.listCatalog();
-    const product = result.products.find((item) => item.id === id);
+    // Resolve only the requested ACTIVE product. A detail read must not scan
+    // every product (or accidentally return an unpublished draft).
+    const rows = await this.db
+      .select({ product: products, sku: skus, book: books, edition: bookEditions })
+      .from(products)
+      .innerJoin(skus, eq(skus.productId, products.id))
+      .leftJoin(bookEditions, eq(products.bookEditionId, bookEditions.id))
+      .leftJoin(books, eq(bookEditions.bookId, books.id))
+      .where(and(eq(products.id, id), eq(products.status, 'ACTIVE'), eq(skus.status, 'ACTIVE')));
+    const product = groupCatalog(rows)[0];
     if (!product) throw new CommerceError('NOT_FOUND', 'Product not found');
-    return product;
+    const media = await this.db
+      .select({ url: productMedia.url })
+      .from(productMedia)
+      .where(eq(productMedia.productId, product.id))
+      .orderBy(asc(productMedia.displayOrder), asc(productMedia.id))
+      .limit(40);
+    // Never emit staff-entered private URLs, HTTP links or signed query strings
+    // as public Mini Program image sources. WeChat's domain allowlist remains
+    // an additional independent boundary.
+    const mediaUrls = publicProductGalleryUrls(
+      media.map((row) => row.url).filter(isPublicProductImageUrl),
+      12,
+    );
+    const blocked = await this.foodCheckoutBlockedSkuIds(product.skus.map((sku) => sku.id));
+    return {
+      ...product,
+      mediaUrls,
+      skus: product.skus.map((sku) => ({
+        ...sku,
+        availableForSale: sku.availableForSale && !blocked.has(sku.id),
+      })),
+    };
   }
 
-  private async getCartId(consumerUserId: string) {
-    const [existing] = await this.db
+  private async getCartId(consumerUserId: string, query: Db | Tx = this.db) {
+    const [existing] = await query
       .select({ id: carts.id })
       .from(carts)
       .where(eq(carts.consumerUserId, consumerUserId));
     if (existing) return existing.id;
-    const [created] = await this.db
+    const [created] = await query
       .insert(carts)
       .values({ consumerUserId })
       .onConflictDoNothing()
       .returning({ id: carts.id });
     if (created) return created.id;
-    const [resolved] = await this.db
+    const [resolved] = await query
       .select({ id: carts.id })
       .from(carts)
       .where(eq(carts.consumerUserId, consumerUserId));
     return resolved!.id;
   }
 
-  async getCart(consumerUserId: string): Promise<CartResponse> {
-    const cartId = await this.getCartId(consumerUserId);
-    const rows = await this.db
+  async getCart(
+    consumerUserId: string,
+    storeId?: string,
+    query: Db | Tx = this.db,
+    lockPrices = false,
+  ): Promise<CartResponse> {
+    const cartId = await this.getCartId(consumerUserId, query);
+    const rows = await query
       .select({ item: cartItems, sku: skus, product: products })
       .from(cartItems)
       .innerJoin(skus, eq(cartItems.skuId, skus.id))
       .innerJoin(products, eq(skus.productId, products.id))
       .where(eq(cartItems.cartId, cartId));
-    const items = rows.map(({ item, sku, product }) => ({
-      id: item.id,
-      skuId: sku.id,
-      productName: product.name,
-      skuName: sku.name,
-      unitPriceMinor: sku.priceMinor,
-      quantity: item.quantity,
-      lineTotalMinor: sku.priceMinor * item.quantity,
-      availableForSale:
-        product.status === 'ACTIVE' && sku.status === 'ACTIVE' && sku.availableForSale,
-    }));
+    const selection =
+      storeId && rows.length
+        ? query
+            .select({
+              skuId: skus.id,
+              price: storeCatalogMetadata.storePriceMinor,
+              sku: skus,
+              product: products,
+            })
+            .from(storeCatalogMetadata)
+            .innerJoin(skus, eq(storeCatalogMetadata.skuId, skus.id))
+            .innerJoin(products, eq(skus.productId, products.id))
+            .where(
+              and(
+                eq(storeCatalogMetadata.storeId, storeId),
+                inArray(
+                  skus.id,
+                  rows.map((row) => row.sku.id),
+                ),
+              ),
+            )
+            .orderBy(asc(skus.id))
+        : null;
+    const scoped = selection
+      ? lockPrices
+        ? await selection.for('share', { of: [storeCatalogMetadata, skus, products] })
+        : await selection
+      : [];
+    const prices = new Map(scoped.map((row) => [row.skuId, row]));
+    const blocked = await this.foodCheckoutBlockedSkuIds(
+      rows.map((row) => row.sku.id),
+      query,
+    );
+    const items = rows.map(({ item, sku, product }) => {
+      const local = prices.get(sku.id);
+      const effectiveSku = local?.sku ?? sku;
+      const effectiveProduct = local?.product ?? product;
+      const price = storeId ? (local?.price ?? 0) : sku.priceMinor;
+      return {
+        id: item.id,
+        skuId: sku.id,
+        productName: effectiveProduct.name,
+        skuName: effectiveSku.name,
+        unitPriceMinor: price,
+        quantity: item.quantity,
+        lineTotalMinor: price * item.quantity,
+        availableForSale:
+          !blocked.has(sku.id) &&
+          (!storeId || (local?.price !== null && local?.price !== undefined)) &&
+          effectiveProduct.status === 'ACTIVE' &&
+          effectiveSku.status === 'ACTIVE' &&
+          effectiveSku.availableForSale,
+      };
+    });
     return { items, subtotalMinor: items.reduce((sum, item) => sum + item.lineTotalMinor, 0) };
   }
 
   async addCartItem(consumerUserId: string, skuId: string, quantity: number) {
-    const cartId = await this.getCartId(consumerUserId);
-    await this.requirePurchasableSku(skuId);
-    // The unique (cartId, skuId) index serializes competing inserts/updates.
-    // A conditional UPSERT prevents lost increments and never exceeds quantity 99.
-    const [added] = await this.db
-      .insert(cartItems)
-      .values({ cartId, skuId, quantity })
-      .onConflictDoUpdate({
-        target: [cartItems.cartId, cartItems.skuId],
-        set: {
-          quantity: sql`${cartItems.quantity} + ${quantity}`,
-          updatedAt: new Date(),
-        },
-        setWhere: sql`${cartItems.quantity} + ${quantity} <= 99`,
-      })
-      .returning({ id: cartItems.id });
-    if (!added) throw new CommerceError('CONFLICT', 'Cart quantity exceeds limit');
-    return this.getCart(consumerUserId);
+    return await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${consumerUserId}))`);
+      const cartId = await this.getCartId(consumerUserId, tx);
+      await this.requirePurchasableSku(skuId, tx);
+      // The unique (cartId, skuId) index serializes competing inserts/updates.
+      // A conditional UPSERT prevents lost increments and never exceeds quantity 99.
+      const [added] = await tx
+        .insert(cartItems)
+        .values({ cartId, skuId, quantity })
+        .onConflictDoUpdate({
+          target: [cartItems.cartId, cartItems.skuId],
+          set: {
+            quantity: sql`${cartItems.quantity} + ${quantity}`,
+            updatedAt: new Date(),
+          },
+          setWhere: sql`${cartItems.quantity} + ${quantity} <= 99`,
+        })
+        .returning({ id: cartItems.id });
+      if (!added) throw new CommerceError('CONFLICT', 'Cart quantity exceeds limit');
+      return this.getCart(consumerUserId, undefined, tx);
+    });
   }
 
   async updateCartItem(consumerUserId: string, itemId: string, quantity: number) {
-    const cartId = await this.getCartId(consumerUserId);
-    const [item] = await this.db
-      .select()
-      .from(cartItems)
-      .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cartId)));
-    if (!item) throw new CommerceError('NOT_FOUND', 'Cart item not found');
-    await this.requirePurchasableSku(item.skuId);
-    await this.db
-      .update(cartItems)
-      .set({ quantity, updatedAt: new Date() })
-      .where(eq(cartItems.id, itemId));
-    return this.getCart(consumerUserId);
+    return await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${consumerUserId}))`);
+      const cartId = await this.getCartId(consumerUserId, tx);
+      const [item] = await tx
+        .select()
+        .from(cartItems)
+        .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cartId)));
+      if (!item) throw new CommerceError('NOT_FOUND', 'Cart item not found');
+      await this.requirePurchasableSku(item.skuId, tx);
+      await tx
+        .update(cartItems)
+        .set({ quantity, updatedAt: new Date() })
+        .where(eq(cartItems.id, itemId));
+      return this.getCart(consumerUserId, undefined, tx);
+    });
   }
 
   async deleteCartItem(consumerUserId: string, itemId: string) {
-    const cartId = await this.getCartId(consumerUserId);
-    const deleted = await this.db
-      .delete(cartItems)
-      .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cartId)))
-      .returning({ id: cartItems.id });
-    if (!deleted.length) throw new CommerceError('NOT_FOUND', 'Cart item not found');
+    return await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${consumerUserId}))`);
+      const cartId = await this.getCartId(consumerUserId, tx);
+      const deleted = await tx
+        .delete(cartItems)
+        .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cartId)))
+        .returning({ id: cartItems.id });
+      if (!deleted.length) throw new CommerceError('NOT_FOUND', 'Cart item not found');
+    });
   }
 
   async listAddresses(consumerUserId: string) {
@@ -246,12 +386,24 @@ export class CommerceService {
     if (!rows.length) throw new CommerceError('NOT_FOUND', 'Address not found');
   }
 
-  async checkoutPreview(consumerUserId: string, addressId: string) {
-    const cart = await this.getCart(consumerUserId);
+  async checkoutPreview(consumerUserId: string, addressId: string, query: Db | Tx = this.db) {
+    const cart = await this.getCart(consumerUserId, undefined, query);
     if (!cart.items.length) throw new CommerceError('CONFLICT', 'Cart is empty');
     if (cart.items.some((item) => !item.availableForSale))
       throw new CommerceError('NOT_PURCHASABLE', 'Cart contains unavailable SKU');
-    const address = await this.requireAddress(consumerUserId, addressId);
+    const [storePrice] = await query
+      .select({ skuId: storeInventory.skuId })
+      .from(storeInventory)
+      .where(
+        inArray(
+          storeInventory.skuId,
+          cart.items.map((item) => item.skuId),
+        ),
+      )
+      .limit(1);
+    if (storePrice)
+      throw new CommerceError('INVALID_INPUT', 'Select a store through fulfillment checkout');
+    const address = await this.requireAddress(consumerUserId, addressId, query);
     return {
       cart,
       address,
@@ -293,8 +445,8 @@ export class CommerceService {
 
       // The winner clears the cart on commit. Later requests see an empty cart,
       // while same-key retries return above without needing its old contents.
-      const preview = await this.checkoutPreview(consumerUserId, addressId);
-      const cartId = await this.getCartId(consumerUserId);
+      const preview = await this.checkoutPreview(consumerUserId, addressId, tx);
+      const cartId = await this.getCartId(consumerUserId, tx);
       const [order] = await tx
         .insert(orders)
         .values({
@@ -408,7 +560,7 @@ export class CommerceService {
 
       if (reservationStoreId) {
         const items = await tx
-          .select({ skuId: orderItems.skuId, quantity: orderItems.quantity })
+          .select({ id: orderItems.id, skuId: orderItems.skuId, quantity: orderItems.quantity })
           .from(orderItems)
           .where(eq(orderItems.orderId, id))
           .orderBy(asc(orderItems.skuId));
@@ -546,6 +698,21 @@ export class CommerceService {
       )
       .orderBy(asc(products.name), asc(products.id), asc(skus.code), asc(skus.id));
     const page = productId && onlyOne ? await query.limit(1) : await query;
+    const productIds = [...new Set(page.map(({ product }) => product.id))];
+    const mediaRows = productIds.length
+      ? await this.db
+          .select({ productId: productMedia.productId, url: productMedia.url })
+          .from(productMedia)
+          .where(inArray(productMedia.productId, productIds))
+          .orderBy(asc(productMedia.displayOrder), asc(productMedia.id))
+      : [];
+    const mediaByProduct = new Map<string, string[]>();
+    for (const row of mediaRows) {
+      if (!isPublicProductImageUrl(row.url)) continue;
+      const current = mediaByProduct.get(row.productId) ?? [];
+      if (current.length < 12 && !current.includes(row.url)) current.push(row.url);
+      mediaByProduct.set(row.productId, current);
+    }
     return {
       offset,
       limit,
@@ -562,6 +729,7 @@ export class CommerceService {
         name: product.name,
         description: product.description,
         coverUrl: product.coverUrl,
+        mediaUrls: mediaByProduct.get(product.id) ?? [],
         status: product.status as 'DRAFT' | 'ACTIVE' | 'INACTIVE',
         book: book
           ? {
@@ -691,18 +859,40 @@ export class CommerceService {
     }
   }
 
+  async createStoreDraftProduct(
+    input: AdminProductInput,
+    actorStaffAccountId: string,
+    requestId: string,
+    storeId: string,
+    idempotencyKey: string,
+  ) {
+    // Store-created goods remain invisible and unpurchasable until a separate
+    // explicit publish flow is reviewed. This does not grant global catalog
+    // access: store scope must be authorized by the calling route.
+    if (input.status !== 'DRAFT' || input.sku.availableForSale) {
+      throw new CommerceError('INVALID_INPUT', 'Store creation requires an unsellable draft');
+    }
+    return this.createAdminProduct(input, actorStaffAccountId, requestId, idempotencyKey, storeId);
+  }
+
   async createAdminProduct(
     input: AdminProductInput,
     actorStaffAccountId: string,
     requestId: string,
     idempotencyKey = requestId,
+    linkedStoreId?: string,
   ) {
+    validateProductMediaUrls(input.mediaUrls);
+    if (input.coverUrl && !isPublicProductImageUrl(input.coverUrl))
+      throw new CommerceError('INVALID_INPUT', 'Cover must be a stable public HTTPS image');
     // Return a persisted read after commit; never query through a second
     // pooled connection while the INSERT transaction is still open.
     // A browser retry must carry the same key even when Fastify assigns a new request ID.
     // Store only hashes in the immutable audit row; no new schema or secret is required.
+    const actionKey = linkedStoreId ? 'catalog.store_create' : 'catalog.hq_create';
+    const storeKeyNamespace = linkedStoreId ? `${linkedStoreId}:` : '';
     const keyHash = createHash('sha256')
-      .update(`${actorStaffAccountId}:catalog.hq_create:${idempotencyKey}`)
+      .update(`${actorStaffAccountId}:${actionKey}:${storeKeyNamespace}${idempotencyKey}`)
       .digest('hex');
     const payloadHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     let createdId: string;
@@ -718,7 +908,7 @@ export class CommerceService {
           .where(
             and(
               eq(auditLogs.actorStaffAccountId, actorStaffAccountId),
-              eq(auditLogs.actionKey, 'catalog.hq_create'),
+              eq(auditLogs.actionKey, actionKey),
               sql`${auditLogs.metadata}->>'idempotencyKeyHash' = ${keyHash}`,
             ),
           )
@@ -772,20 +962,49 @@ export class CommerceService {
             status: input.status,
           })
           .returning({ id: products.id });
-        await tx.insert(skus).values({
-          productId: product!.id,
-          ...input.sku,
-          code: input.sku.code ?? `XH-SKU-${randomUUID()}`,
-        });
+        if (input.mediaUrls?.length) {
+          await tx.insert(productMedia).values(
+            input.mediaUrls.map((url, displayOrder) => ({
+              productId: product!.id,
+              url,
+              displayOrder,
+            })),
+          );
+        }
+        const [sku] = await tx
+          .insert(skus)
+          .values({
+            productId: product!.id,
+            ...input.sku,
+            code: input.sku.code ?? `XH-SKU-${randomUUID()}`,
+          })
+          .returning({ id: skus.id });
+        if (linkedStoreId) {
+          // An initial ZERO-quantity association gives the creating Store
+          // scoped read access without inventing stock or ledger entries.
+          // The association and draft creation commit (or roll back) together.
+          await tx.insert(storeInventory).values({
+            storeId: linkedStoreId,
+            skuId: sku!.id,
+            onHand: 0,
+            reserved: 0,
+            rentalReserved: 0,
+          });
+        }
         await tx.insert(auditLogs).values({
           actorStaffAccountId,
-          actionKey: 'catalog.hq_create',
+          actionKey,
           resourceType: 'PRODUCT',
           resourceId: product!.id,
           requestId,
           metadata: {
-            changedFields: input.book ? ['product', 'book', 'edition', 'sku'] : ['product', 'sku'],
+            changedFields: [
+              ...(input.book ? ['product', 'book', 'edition', 'sku'] : ['product', 'sku']),
+              ...(input.mediaUrls?.length ? ['media'] : []),
+            ],
             skuCount: 1,
+            mediaCount: input.mediaUrls?.length ?? 0,
+            ...(linkedStoreId ? { linkedStoreId, initialOnHand: 0 } : {}),
             idempotencyKeyHash: keyHash,
             payloadHash,
           },
@@ -810,6 +1029,9 @@ export class CommerceService {
     input: AdminProductUpdateInput,
     actorStaffAccountId: string,
   ) {
+    validateProductMediaUrls(input.mediaUrls);
+    if (input.coverUrl && !isPublicProductImageUrl(input.coverUrl))
+      throw new CommerceError('INVALID_INPUT', 'Cover must be a stable public HTTPS image');
     if (Buffer.byteLength(this.catalogPreviewSecret, 'utf8') < 32) {
       throw new CommerceError('CONFLICT', 'HQ catalog preview signing is not configured');
     }
@@ -856,6 +1078,9 @@ export class CommerceService {
     requestId: string,
     previewToken?: string,
   ) {
+    validateProductMediaUrls(input.mediaUrls);
+    if (input.coverUrl && !isPublicProductImageUrl(input.coverUrl))
+      throw new CommerceError('INVALID_INPUT', 'Cover must be a stable public HTTPS image');
     const matches = await this.getAdminProductsById(id);
     if (matches.length === 0) throw new CommerceError('NOT_FOUND', 'Product not found');
     // A product may have multiple SKUs: never update an arbitrary first SKU.
@@ -945,6 +1170,16 @@ export class CommerceService {
         .where(and(eq(products.id, id), eq(products.version, expectedProductVersion)))
         .returning({ id: products.id });
       if (!updatedProduct) throw new CommerceError('CONFLICT', 'Product version conflict');
+      if (input.mediaUrls) {
+        await tx.delete(productMedia).where(eq(productMedia.productId, id));
+        if (input.mediaUrls.length) {
+          await tx
+            .insert(productMedia)
+            .values(
+              input.mediaUrls.map((url, displayOrder) => ({ productId: id, url, displayOrder })),
+            );
+        }
+      }
       if (bookChanged || editionChanged) {
         const [source] = await tx
           .select({ editionId: products.bookEditionId })
@@ -1015,7 +1250,9 @@ export class CommerceService {
             'sku',
             ...(bookChanged ? ['book'] : []),
             ...(editionChanged ? ['edition'] : []),
+            ...(input.mediaUrls === undefined ? [] : ['media']),
           ],
+          ...(input.mediaUrls === undefined ? {} : { mediaCount: input.mediaUrls.length }),
           beforeVersions: {
             product: current.productVersion,
             sku: current.skuVersion,
@@ -1047,19 +1284,31 @@ export class CommerceService {
     return updated;
   }
 
-  private async requirePurchasableSku(id: string) {
-    const [row] = await this.db
+  private async foodCheckoutBlockedSkuIds(ids: string[], query: Db | Tx = this.db) {
+    // Launch freeze: batch-tracked food remains unavailable for checkout.
+    if (!ids.length) return new Set<string>();
+    const rows = await query
+      .selectDistinct({ skuId: foodBatches.skuId })
+      .from(foodBatches)
+      .where(inArray(foodBatches.skuId, ids));
+    return new Set(rows.map((row) => row.skuId));
+  }
+
+  private async requirePurchasableSku(id: string, query: Db | Tx = this.db) {
+    const [row] = await query
       .select({ sku: skus, product: products })
       .from(skus)
       .innerJoin(products, eq(skus.productId, products.id))
       .where(eq(skus.id, id));
     if (!row) throw new CommerceError('NOT_FOUND', 'SKU not found');
+    if ((await this.foodCheckoutBlockedSkuIds([id], query)).has(id))
+      throw new CommerceError('NOT_PURCHASABLE', 'Food batch checkout is not enabled');
     if (row.product.status !== 'ACTIVE' || row.sku.status !== 'ACTIVE' || !row.sku.availableForSale)
       throw new CommerceError('NOT_PURCHASABLE', 'SKU is not purchasable');
     return row;
   }
-  private async requireAddress(consumerUserId: string, id: string) {
-    const [row] = await this.db
+  private async requireAddress(consumerUserId: string, id: string, query: Db | Tx = this.db) {
+    const [row] = await query
       .select({
         id: userAddresses.id,
         recipientName: userAddresses.recipientName,
@@ -1130,7 +1379,8 @@ function groupCatalog(
       id: product.id,
       name: product.name,
       description: product.description,
-      coverUrl: product.coverUrl,
+      coverUrl:
+        product.coverUrl && isPublicProductImageUrl(product.coverUrl) ? product.coverUrl : null,
       title: book?.title ?? null,
       author: book?.author ?? null,
       isbn: edition?.isbn ?? null,
