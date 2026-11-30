@@ -15,12 +15,11 @@ import {
 } from '@xiaohai/db';
 import { CommerceService } from '../src/commerce/commerce-service.js';
 import { StoreCatalogReadService } from '../src/commerce/store-catalog-read-service.js';
+import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
 
-const databaseUrl = process.env.DATABASE_URL;
-const disposableDatabase =
-  databaseUrl && /^\/xiaohai_(test|pr160_uat|pr161_uat)$/.test(new URL(databaseUrl).pathname)
-    ? createDatabase(process.env)
-    : null;
+const disposableDatabase = assertMeipingApplyDisposableDatabase(process.env)
+  ? createDatabase(process.env)
+  : null;
 const suite = disposableDatabase ? describe : describe.skip;
 
 suite('HQ catalog create and optimistic update on disposable PostgreSQL', () => {
