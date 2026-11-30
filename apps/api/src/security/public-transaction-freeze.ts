@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify';
 const frozenConsumerWrites = new Set([
   'POST /api/v1/commerce/cart/items',
   'PUT /api/v1/commerce/cart/items/:id',
+  'DELETE /api/v1/commerce/cart/items/:id',
   'POST /api/v1/commerce/orders',
   'POST /api/v1/fulfillment/orders',
   'POST /api/v1/rentals',
@@ -26,6 +27,8 @@ const frozenConsumerWrites = new Set([
   'POST /api/v1/staff/commissions/rules/:id/status',
   'POST /api/v1/staff/commissions/events/:id/settle',
   'POST /api/v1/staff/commissions/withdrawals/:id/review',
+  'POST /api/v1/staff/finance/reconciliation-runs',
+  'POST /api/v1/staff/delivery-zones',
   'POST /api/v1/staff/ai/jobs',
   'POST /api/v1/staff/ai/jobs/:id/retry',
 ]);
@@ -34,9 +37,20 @@ export function registerPublicLaunchWriteFreeze(app: FastifyInstance, environmen
   if (environment !== 'production') return;
   app.addHook('onRequest', (request, reply, done) => {
     const route = request.routeOptions.url;
-    const isDeferredAiWrite =
-      route?.startsWith('/api/v1/ai/') && (request.method === 'POST' || request.method === 'PATCH');
-    if (!route || (!isDeferredAiWrite && !frozenConsumerWrites.has(`${request.method} ${route}`))) {
+    const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+    const isDeferredAiWrite = isMutation && route?.startsWith('/api/v1/ai/');
+    // Prefix protection prevents a newly added cancellation/review mutation
+    // from silently bypassing the explicit launch freeze list.
+    const isDeferredCommissionWrite =
+      isMutation &&
+      (route?.startsWith('/api/v1/commissions/withdrawals') ||
+        route?.startsWith('/api/v1/staff/commissions/'));
+    if (
+      !route ||
+      (!isDeferredAiWrite &&
+        !isDeferredCommissionWrite &&
+        !frozenConsumerWrites.has(`${request.method} ${route}`))
+    ) {
       done();
       return;
     }

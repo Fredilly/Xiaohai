@@ -1,7 +1,7 @@
 <view class="page">
   <view class="section-head">
     <text class="section-title">我的故事</text>
-    <view><button class="small-btn" bindtap="openPictureBooks">我的绘本</button><button class="small-btn" bindtap="createStory">新建</button></view>
+    <view><button class="small-btn" bindtap="openPictureBooks">我的绘本</button><button wx:if="{{aiCreationEnabled}}" class="small-btn" bindtap="createStory">新建</button></view>
   </view>
 
   <view wx:if="{{loading}}" class="state-card">
@@ -22,8 +22,8 @@
 
   <view wx:elif="{{works.length === 0}}" class="state-card">
     <text class="state-title">还没有故事作品</text>
-    <text class="state-copy">从一个简单的故事想法开始吧。</text>
-    <button class="primary-btn" bindtap="createStory">创作第一个故事</button>
+    <text class="state-copy">{{aiCreationEnabled ? '从一个简单的故事想法开始吧。' : '首发版暂不开放 AI 创作，已有作品仍可查看。'}}</text>
+    <button wx:if="{{aiCreationEnabled}}" class="primary-btn" bindtap="createStory">创作第一个故事</button>
   </view>
 
   <view wx:else class="work-list reader-list">

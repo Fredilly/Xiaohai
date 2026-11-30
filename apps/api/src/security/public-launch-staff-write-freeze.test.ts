@@ -19,6 +19,7 @@ const deferredWrites = [
   `/api/v1/staff/rentals/${id}/borrow`,
   `/api/v1/staff/rentals/${id}/return`,
   '/api/v1/commissions/withdrawals',
+  `/api/v1/commissions/withdrawals/${id}/cancel`,
   '/api/v1/staff/commissions/rules',
   `/api/v1/staff/commissions/rules/${id}/status`,
   `/api/v1/staff/commissions/events/${id}/settle`,
@@ -116,7 +117,7 @@ describe('production V1 finance/rental write boundary on registered routes', () 
     },
   );
 
-  it('preserves permitted reads and explicit cancellations in production', async () => {
+  it('preserves permitted reads and rental cancellation as an explicit safety exception', async () => {
     const { app, spies } = fixture('production');
     try {
       const reads = [
@@ -145,8 +146,9 @@ describe('production V1 finance/rental write boundary on registered routes', () 
         url: `/api/v1/commissions/withdrawals/${id}/cancel`,
         headers: { authorization: 'Bearer test' },
       });
-      expect(withdrawalCancellation.statusCode).toBe(200);
-      expect(spies.cancelWithdrawal).toHaveBeenCalledOnce();
+      expect(withdrawalCancellation.statusCode).toBe(503);
+      expect(withdrawalCancellation.json()).toMatchObject({ error: { code: 'FEATURE_DISABLED' } });
+      expect(spies.cancelWithdrawal).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }
@@ -162,6 +164,21 @@ describe('production V1 finance/rental write boundary on registered routes', () 
       });
       expect(response.statusCode).toBe(200);
       expect(spies.returnRental).toHaveBeenCalledOnce();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('retains isolated Staging withdrawal cancellation for existing UAT records', async () => {
+    const { app, spies } = fixture('staging');
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/commissions/withdrawals/${id}/cancel`,
+        headers: { authorization: 'Bearer test' },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(spies.cancelWithdrawal).toHaveBeenCalledOnce();
     } finally {
       await app.close();
     }

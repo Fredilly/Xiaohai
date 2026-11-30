@@ -1,8 +1,16 @@
 import { AnimationApiError, createAnimation } from '../../services/animation';
+import { isPublicAiCreationEnabled } from '../../config';
 
 type InputEvent = { detail: { value?: string } };
 Page({
-  data: { workId: '', versionId: '', title: '', submitting: false, error: '' },
+  data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
+    workId: '',
+    versionId: '',
+    title: '',
+    submitting: false,
+    error: '',
+  },
   onLoad(query: Record<string, string | undefined>) {
     this.setData({
       workId: String(query.workId || ''),
@@ -14,7 +22,14 @@ Page({
     this.setData({ title: String(event.detail.value || '') });
   },
   async submit() {
-    if (!this.data.workId || !this.data.versionId || !this.data.title.trim()) return;
+    if (
+      !isPublicAiCreationEnabled() ||
+      this.data.submitting ||
+      !this.data.workId ||
+      !this.data.versionId ||
+      !this.data.title.trim()
+    )
+      return;
     this.setData({ submitting: true, error: '' });
     try {
       const animation = await createAnimation({

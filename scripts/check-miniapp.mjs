@@ -34,7 +34,7 @@ for (const environment of ['dev', 'staging', 'production']) {
 if (
   !miniappConfig.includes("dev: 'https://staging-api.pamboo.asia'") ||
   !miniappConfig.includes("staging: 'https://staging-api.pamboo.asia'") ||
-  !miniappConfig.includes("production: 'https://api.example.invalid'")
+  !miniappConfig.includes("production: 'https://api.pamboo.asia'")
 ) {
   throw new Error('Mini Program API endpoints must keep safe environment-specific defaults.');
 }

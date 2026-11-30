@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../services/consumer-session', () => ({ consumerToken: mocks.token }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 vi.mock('../../services/commission', () => ({
   getCommissionAccount: mocks.getCommissionAccount,
   listReferralLinks: mocks.listReferralLinks,

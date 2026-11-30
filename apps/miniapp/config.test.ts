@@ -21,9 +21,9 @@ describe('Issue #76 Mini Program device API environment mapping', () => {
     },
   );
 
-  it('keeps release pointed at an intentionally non-functional placeholder', () => {
+  it('maps the release to the approved production HTTPS API origin', () => {
     useWeChatEnvironment('release');
-    expect(getApiBaseUrl()).toBe('https://api.example.invalid');
+    expect(getApiBaseUrl()).toBe('https://api.pamboo.asia');
   });
 
   it('fails closed on unknown WeChat environment instead of selecting live production', () => {

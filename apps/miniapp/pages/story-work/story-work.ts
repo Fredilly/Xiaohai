@@ -1,4 +1,5 @@
 import type { StoryOperation, StoryVersion, StoryWork } from '@xiaohai/contracts/story';
+import { isPublicAiCreationEnabled } from '../../config';
 import {
   generateStory,
   getStoryJob,
@@ -24,6 +25,7 @@ const sleep = (milliseconds: number) =>
 
 Page({
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     workId: '',
     work: null as StoryWork | null,
     versions: [] as StoryVersion[],
@@ -86,7 +88,7 @@ Page({
   },
 
   async generate(event: WechatMiniprogram.TouchEvent) {
-    if (this.data.generating) return;
+    if (!isPublicAiCreationEnabled() || this.data.generating) return;
     const rawOperation = String(event.currentTarget.dataset.operation || '');
 
     if (!operations.includes(rawOperation as StoryOperation)) return;
@@ -191,13 +193,13 @@ Page({
   },
 
   createPictureBook() {
-    if (!this.data.latestBodyId || !this.data.work) return;
+    if (!isPublicAiCreationEnabled() || !this.data.latestBodyId || !this.data.work) return;
     void wx.navigateTo({
       url: `/pages/picture-book-create/picture-book-create?workId=${encodeURIComponent(this.data.workId)}&versionId=${encodeURIComponent(this.data.latestBodyId)}&title=${encodeURIComponent(this.data.work.title)}`,
     });
   },
   createAnimation() {
-    if (!this.data.latestBodyId || !this.data.work) return;
+    if (!isPublicAiCreationEnabled() || !this.data.latestBodyId || !this.data.work) return;
     void wx.navigateTo({
       url: `/pages/animation-create/animation-create?workId=${encodeURIComponent(this.data.workId)}&versionId=${encodeURIComponent(this.data.latestBodyId)}&title=${encodeURIComponent(this.data.work.title)}`,
     });

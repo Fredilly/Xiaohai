@@ -23,7 +23,8 @@
       <text class="content-text">{{work.controls.idea}}</text>
     </view>
 
-    <view class="section">
+    <view wx:if="{{!aiCreationEnabled}}" class="state-card">已保存的故事可以继续阅读；AI 创作、绘本与动画制作暂未开放。</view>
+    <view wx:if="{{aiCreationEnabled}}" class="section">
       <button class="primary-btn" disabled="{{!latestBodyId}}" bindtap="createPictureBook">
         从最新正文创建绘本
       </button>
@@ -33,7 +34,7 @@
       <text wx:if="{{!latestBodyId}}" class="section-note">请先生成并保存故事正文</text>
     </view>
 
-    <view class="section">
+    <view wx:if="{{aiCreationEnabled}}" class="section">
       <view class="section-head">
         <text class="section-title">AI 创作</text>
         <text class="section-note">版本会自动保留</text>
@@ -119,7 +120,7 @@
 
       <view wx:if="{{versions.length === 0}}" class="state-card">
         <text class="state-title">还没有内容版本</text>
-        <text class="state-copy">先生成一个故事大纲。</text>
+        <text class="state-copy">{{aiCreationEnabled ? '先生成一个故事大纲。' : '暂未保存过故事正文。'}}</text>
       </view>
 
       <view wx:else class="version-list">

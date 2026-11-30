@@ -5,12 +5,18 @@ import { registerPublicLaunchWriteFreeze } from './public-transaction-freeze.js'
 const consumerWrites = [
   ['POST', '/api/v1/commerce/cart/items'],
   ['PUT', '/api/v1/commerce/cart/items/any-id'],
+  ['DELETE', '/api/v1/commerce/cart/items/any-id'],
   ['POST', '/api/v1/commerce/orders'],
   ['POST', '/api/v1/fulfillment/orders'],
   ['POST', '/api/v1/rentals'],
   ['POST', '/api/v1/payments/wechat'],
   ['POST', '/api/v1/staff/ai/jobs'],
   ['POST', '/api/v1/staff/ai/jobs/any-id/retry'],
+  ['POST', '/api/v1/staff/finance/reconciliation-runs'],
+  ['POST', '/api/v1/staff/delivery-zones'],
+  ['POST', '/api/v1/commissions/withdrawals/any-id/cancel'],
+  ['PATCH', '/api/v1/commissions/withdrawals/any-id'],
+  ['DELETE', '/api/v1/staff/commissions/rules/any-id'],
   ['POST', '/api/v1/ai/story/works'],
   ['POST', '/api/v1/ai/story/works/any-id/generate'],
   ['POST', '/api/v1/ai/picture-books'],
@@ -19,6 +25,8 @@ const consumerWrites = [
   ['POST', '/api/v1/ai/picture-books/any-id/pages/any-page/illustrations'],
   ['POST', '/api/v1/ai/animations'],
   ['POST', '/api/v1/ai/animations/any-id/compositions'],
+  ['PUT', '/api/v1/ai/story/works/any-id'],
+  ['DELETE', '/api/v1/ai/story/works/any-id'],
 ] as const;
 
 function fixture(environment: string) {
