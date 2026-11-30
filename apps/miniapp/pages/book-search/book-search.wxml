@@ -85,21 +85,21 @@
 
         <view class="chips inventory-chips">
           <text class="chip">可用 {{item.stock.available}}</text>
-          <text wx:if="{{item.sellAvailable}}" class="chip available-chip">可购买</text>
-          <text wx:if="{{item.rentAvailable}}" class="chip available-chip">可租借</text>
+          <text wx:if="{{item.sellAvailable}}" class="chip available-chip">{{transactionsEnabled ? '可购买' : '可售库存'}}</text>
+          <text wx:if="{{item.rentAvailable}}" class="chip available-chip">{{transactionsEnabled ? '可租借' : '可租库存'}}</text>
         </view>
 
         <view class="action-row">
           <button size="mini" class="action-btn" data-id="{{item.store.id}}" bindtap="openStore">门店</button>
-          <button wx:if="{{item.sellAvailable}}" size="mini" class="action-btn primary" data-id="{{item.product.id}}" bindtap="openProduct">购买</button>
-          <button wx:if="{{item.rentAvailable}}" size="mini" class="action-btn" data-store-id="{{item.store.id}}" data-sku-id="{{item.sku.id}}" bindtap="reserveRental">租借</button>
-          <button size="mini" class="action-btn" data-flow="自提/配送" bindtap="showDeferredFlow">自提/配送</button>
+          <button wx:if="{{item.sellAvailable}}" size="mini" class="action-btn" data-id="{{item.product.id}}" bindtap="openProduct">{{transactionsEnabled ? '购买' : '查看商品'}}</button>
+          <button wx:if="{{transactionsEnabled && item.rentAvailable}}" size="mini" class="action-btn" data-store-id="{{item.store.id}}" data-sku-id="{{item.sku.id}}" bindtap="reserveRental">租借</button>
+          <button wx:if="{{transactionsEnabled}}" size="mini" class="action-btn" data-flow="自提/配送" bindtap="showDeferredFlow">自提/配送</button>
         </view>
       </view>
     </view>
   </view>
 
   <view class="demo-note">
-    租借请以当前门店可租状态为准；自提与配送请在结算时确认是否可选。
+    {{transactionsEnabled ? '租借请以当前门店可租状态为准；自提与配送以结算时确认的结果为准。' : '当前可查询门店商品与实时库存，在线购买及租借预约暂未开放。'}}
   </view>
 </view>

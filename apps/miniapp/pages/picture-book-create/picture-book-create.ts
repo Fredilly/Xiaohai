@@ -1,9 +1,11 @@
 import { createPictureBook, PictureBookApiError } from '../../services/picture-book';
+import { isPublicAiCreationEnabled } from '../../config';
 
 type InputEvent = { detail: { value?: string } };
 
 Page({
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     workId: '',
     versionId: '',
     title: '',
@@ -23,6 +25,7 @@ Page({
   },
   async submit() {
     if (
+      !isPublicAiCreationEnabled() ||
       this.data.submitting ||
       this.data.creationUnknown ||
       !this.data.workId ||

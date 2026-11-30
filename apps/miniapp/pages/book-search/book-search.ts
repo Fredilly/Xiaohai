@@ -1,6 +1,7 @@
 import type { InventoryAvailability, PublicInventoryItem } from '@xiaohai/contracts/inventory';
 import { searchInventory } from '../../services/inventory';
 import { createRental } from '../../services/rental';
+import { isPublicTransactionEnabled } from '../../config';
 import { clearFailedBookSearchCover, resolveBookSearchCover } from './book-search-display';
 
 type InputEvent = { detail: { value?: string } };
@@ -17,6 +18,7 @@ const availabilityValues: InventoryAvailability[] = ['ANY', 'SALE', 'RENT'];
 
 Page({
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     query: '',
     loading: false,
     searched: false,
@@ -184,6 +186,7 @@ Page({
   },
 
   async reserveRental(event: WechatMiniprogram.TouchEvent) {
+    if (!isPublicTransactionEnabled() || this.pageClosed) return;
     const storeId = String(event.currentTarget.dataset.storeId ?? '');
     const skuId = String(event.currentTarget.dataset.skuId ?? '');
     if (!wx.getStorageSync('consumer_session_token')) {

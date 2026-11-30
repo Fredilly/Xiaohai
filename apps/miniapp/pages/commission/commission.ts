@@ -1,4 +1,5 @@
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicTransactionEnabled } from '../../config';
 import {
   createReferralLink,
   createWithdrawal,
@@ -19,6 +20,7 @@ Page({
     loading: true,
     accountStatus: 'loading' as CommissionAccountStatus,
     busy: false,
+    withdrawalEnabled: isPublicTransactionEnabled(),
     error: '',
     frozenMinor: 0,
     availableMinor: 0,
@@ -101,6 +103,10 @@ Page({
     this.setData({ amountYuan: event.detail.value });
   },
   async withdraw() {
+    if (!isPublicTransactionEnabled()) {
+      this.setData({ error: '首发正式版暂不开放提现申请。' });
+      return;
+    }
     if (!canUseCommissionActions(this.data.accountStatus)) return;
     const amountMinor = Math.round(Number(this.data.amountYuan) * 100);
     if (!Number.isInteger(amountMinor) || amountMinor <= 0 || this.data.busy)

@@ -23,6 +23,7 @@ jobs:
         site: [store-web, admin-web]
     env:
       VITE_API_BASE_URL: ''
+      VITE_PUBLIC_LAUNCH_READ_ONLY: 'false'
       SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v4

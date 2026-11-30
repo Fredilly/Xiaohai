@@ -1567,6 +1567,28 @@ test('verifies the exact GitHub review identity, state, URL and commit through t
 
 test('real source inspection separates local consistency from independent review proof', async () => {
   const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+  // I111's independently reviewed paid-image grant is pinned to 42 migrations.
+  // The launch catalog's later migrations must invalidate that grant, not
+  // silently extend it. Keep the paid path STOP until a fresh scoped review.
+  const currentJournal = JSON.parse(
+    await readFile(`${root}/packages/db/migrations/meta/_journal.json`, 'utf8'),
+  );
+  if (currentJournal.entries.length !== 42) {
+    assert.deepEqual(
+      currentJournal.entries.slice(42).map((entry) => entry.tag),
+      ['0042_food_batch_ledger_foundation', '0043_store_sku_independent_prices'],
+    );
+    await assert.rejects(
+      loadI111SourceState(root, null, {
+        secureRead: readFile,
+        commandRunner: async () => {
+          throw new Error('must fail before any external review lookup');
+        },
+      }),
+      /INVALID_JOURNAL/,
+    );
+    return;
+  }
   const sha = '3'.repeat(40);
   const commandRunner = async (_command, args) => {
     if (args[0] === 'rev-parse') return { status: 0, stdout: `${sha}\n`, stderr: '' };

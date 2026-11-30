@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RentalView } from '@xiaohai/contracts/rental';
 import { loadRentals, rentalAction } from './rental-api';
+import { launchFinancialWritesEnabled } from './launch-write-availability';
 
 const labels: Record<string, string> = {
   RESERVED: '已预约',
@@ -11,6 +12,7 @@ const labels: Record<string, string> = {
 };
 
 export function RentalPanel({ token, storeId }: { token: string; storeId: string }) {
+  const rentalActionsEnabled = launchFinancialWritesEnabled();
   const [items, setItems] = useState<RentalView[]>([]);
   const [status, setStatus] = useState('正在加载…');
   const [busy, setBusy] = useState('');
@@ -32,6 +34,7 @@ export function RentalPanel({ token, storeId }: { token: string; storeId: string
   }, [refresh]);
 
   const act = async (id: string, action: 'borrow' | 'return') => {
+    if (!rentalActionsEnabled) return;
     const pickupCode = pickupCodes[id]?.trim();
     if (action === 'borrow' && !/^\d{6}$/.test(pickupCode ?? '')) {
       setStatus('借出前请输入顾客出示的 6 位取书码');
@@ -58,6 +61,9 @@ export function RentalPanel({ token, storeId }: { token: string; storeId: string
         当前只加载工作台选中的门店。取书码只由顾客端显示；员工现场输入 6
         位码，服务端再次校验门店范围、库存与状态。
       </p>
+      {!rentalActionsEnabled && (
+        <p role="note">首发正式版仅展示租借记录；借出与归还操作暂未开放。</p>
+      )}
       <div className="data-table-scroll" role="region" aria-label="门店租借记录表格" tabIndex={0}>
         <table className="data-table data-table-compact">
           <thead>
@@ -81,7 +87,7 @@ export function RentalPanel({ token, storeId }: { token: string; storeId: string
                 <td>{item.dueAt ? new Date(item.dueAt).toLocaleString() : '—'}</td>
                 <td>
                   <div className="inline-actions">
-                    {item.status === 'RESERVED' && (
+                    {rentalActionsEnabled && item.status === 'RESERVED' && (
                       <>
                         <input
                           inputMode="numeric"
@@ -103,14 +109,15 @@ export function RentalPanel({ token, storeId }: { token: string; storeId: string
                         </button>
                       </>
                     )}
-                    {(item.status === 'BORROWED' || item.status === 'OVERDUE') && (
-                      <button
-                        disabled={busy === item.id}
-                        onClick={() => void act(item.id, 'return')}
-                      >
-                        确认归还
-                      </button>
-                    )}
+                    {rentalActionsEnabled &&
+                      (item.status === 'BORROWED' || item.status === 'OVERDUE') && (
+                        <button
+                          disabled={busy === item.id}
+                          onClick={() => void act(item.id, 'return')}
+                        >
+                          确认归还
+                        </button>
+                      )}
                   </div>
                 </td>
               </tr>

@@ -11,6 +11,8 @@ const consumerWrites = [
   ['POST', '/api/v1/payments/wechat'],
   ['POST', '/api/v1/staff/ai/jobs'],
   ['POST', '/api/v1/staff/ai/jobs/any-id/retry'],
+  ['POST', '/api/v1/staff/finance/reconciliation-runs'],
+  ['POST', '/api/v1/staff/delivery-zones'],
   ['POST', '/api/v1/ai/story/works'],
   ['POST', '/api/v1/ai/story/works/any-id/generate'],
   ['POST', '/api/v1/ai/picture-books'],

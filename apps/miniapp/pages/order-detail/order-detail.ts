@@ -2,9 +2,11 @@ import type { FulfillmentView } from '@xiaohai/contracts/fulfillment';
 import { cancelOrder, getOrder } from '../../services/commerce';
 import { getFulfillment } from '../../services/fulfillment';
 import { payOrder } from '../../services/payments';
+import { isPublicTransactionEnabled } from '../../config';
 
 Page({
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     order: null as Awaited<ReturnType<typeof getOrder>> | null,
     fulfillment: null as FulfillmentView | null,
     loading: true,
@@ -51,7 +53,7 @@ Page({
   },
 
   async pay() {
-    if (this.data.paying) return;
+    if (!isPublicTransactionEnabled() || this.data.paying) return;
     this.setData({ paying: true, paymentMessage: '' });
     try {
       await payOrder(this.data.id);

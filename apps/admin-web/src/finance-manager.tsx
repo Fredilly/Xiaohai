@@ -13,6 +13,7 @@ import {
   loadFinanceReconciliation,
   loadFinanceSummary,
 } from './finance-api';
+import { launchFinancialWritesEnabled } from './launch-write-availability';
 
 const eventTypes: FinanceEventType[] = [
   'PAYMENT',
@@ -34,6 +35,7 @@ export function FinanceManager({
   canReconcile: boolean;
   canExport: boolean;
 }) {
+  const reconciliationEnabled = launchFinancialWritesEnabled();
   const defaults = defaultRange();
   const [summary, setSummary] = useState<FinanceSummaryResponse | null>(null);
   const [entries, setEntries] = useState<FinanceLedgerEntry[]>([]);
@@ -84,6 +86,7 @@ export function FinanceManager({
   }
 
   async function reconcile() {
+    if (!reconciliationEnabled) return;
     if (!window.confirm('确认对当前时间范围运行内部对账？结果将留在对账记录中。')) return;
     try {
       setStatus('正在执行内部财务对账…');
@@ -133,6 +136,9 @@ export function FinanceManager({
         <span className="badge">财务工作区</span>
         <h2>财务控制</h2>
         <p>查看财务流水与对账结果。退款、佣金和提现仍在各自业务模块处理。</p>
+        {!reconciliationEnabled && (
+          <p role="note">首发正式版仅开放财务查询与受控导出；内部对账暂未开放。</p>
+        )}
         <form className="ops-form compact-form" onSubmit={(event) => void submitFilters(event)}>
           <label>
             开始时间
@@ -168,7 +174,9 @@ export function FinanceManager({
           <button>筛选</button>
         </form>
         <div className="button-row">
-          {canReconcile && <button onClick={() => void reconcile()}>运行内部对账</button>}
+          {reconciliationEnabled && canReconcile && (
+            <button onClick={() => void reconcile()}>运行内部对账</button>
+          )}
           {canExport && <button onClick={() => void exportCsv()}>导出 CSV</button>}
           <button onClick={() => void refresh()}>刷新</button>
         </div>

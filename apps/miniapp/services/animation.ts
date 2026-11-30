@@ -9,7 +9,7 @@ import type {
   AnimationSceneGenerationAccepted,
   CreateAnimationRequest,
 } from '@xiaohai/contracts/animation';
-import { getApiBaseUrl } from '../config';
+import { getApiBaseUrl, isPublicAiCreationEnabled } from '../config';
 
 const token = consumerToken;
 
@@ -20,6 +20,7 @@ export class AnimationApiError extends Error {
 }
 
 async function request<T>(path: string, method: 'GET' | 'POST' = 'GET', data?: object): Promise<T> {
+  if (method !== 'GET' && !isPublicAiCreationEnabled()) throw new AnimationApiError(503);
   const sessionToken = token();
   const response = await new Promise<WechatMiniprogram.RequestSuccessCallbackResult>(
     (resolve, reject) =>

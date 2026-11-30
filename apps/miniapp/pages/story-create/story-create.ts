@@ -1,4 +1,5 @@
 import { createStoryWork, StoryApiError } from '../../services/story';
+import { isPublicAiCreationEnabled } from '../../config';
 
 type InputEvent = {
   currentTarget: { dataset: { field?: string } };
@@ -7,6 +8,7 @@ type InputEvent = {
 
 Page({
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     isLoggedIn: false,
     title: '',
     idea: '',
@@ -37,6 +39,7 @@ Page({
   },
 
   async submit() {
+    if (!isPublicAiCreationEnabled() || this.data.loading) return;
     if (!this.data.isLoggedIn) {
       this.goLogin();
       return;

@@ -3,6 +3,7 @@ import type {
   AnimationPlanningOperation,
   AnimationScene,
 } from '@xiaohai/contracts/animation';
+import { isPublicAiCreationEnabled } from '../../config';
 import {
   AnimationApiError,
   applyAnimationJob,
@@ -18,6 +19,7 @@ const sleep = (milliseconds: number) =>
 
 Page({
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     id: '',
     detail: null as AnimationDetail | null,
     loading: true,

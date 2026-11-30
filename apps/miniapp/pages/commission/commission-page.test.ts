@@ -10,6 +10,7 @@ vi.mock('../../services/commission', () => ({
   listReferralLinks: vi.fn(),
   listWithdrawals: vi.fn(),
 }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 
 type CommissionTestData = {
   loading: boolean;

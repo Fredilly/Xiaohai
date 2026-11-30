@@ -1,4 +1,6 @@
 <view class="page">
+  <view wx:if="{{!aiCreationEnabled}}" class="state-card">首发版暂不开放 AI 创作；已有作品可在“我的 AI 作品”查看。</view>
+  <block wx:else>
   <view class="hero">
     <text class="eyebrow">小海 AI · 故事创作</text>
     <text class="hero-title">把一个想法变成故事</text>
@@ -75,5 +77,6 @@
     </view>
 
     <button class="secondary-btn" bindtap="openWorks">查看我的 AI 作品</button>
+  </block>
   </block>
 </view>

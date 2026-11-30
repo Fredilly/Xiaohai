@@ -26,6 +26,8 @@ const frozenConsumerWrites = new Set([
   'POST /api/v1/staff/commissions/rules/:id/status',
   'POST /api/v1/staff/commissions/events/:id/settle',
   'POST /api/v1/staff/commissions/withdrawals/:id/review',
+  'POST /api/v1/staff/finance/reconciliation-runs',
+  'POST /api/v1/staff/delivery-zones',
   'POST /api/v1/staff/ai/jobs',
   'POST /api/v1/staff/ai/jobs/:id/retry',
 ]);

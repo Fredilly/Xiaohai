@@ -3,6 +3,7 @@ import type {
   PictureBookPage,
   PictureBookTextOperation,
 } from '@xiaohai/contracts/picture-book';
+import { isPublicAiCreationEnabled } from '../../config';
 import {
   applyPictureBookJob,
   generateIllustration,
@@ -44,6 +45,7 @@ function playbackUrls(
 
 Page({
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     id: '',
     detail: null as PictureBookDetail | null,
     references: {},

@@ -10,7 +10,7 @@ const deploymentEnvironmentByWeChatVersion = {
 const apiBaseUrlByEnvironment: Record<DeploymentEnvironment, string> = {
   dev: 'https://staging-api.pamboo.asia',
   staging: 'https://staging-api.pamboo.asia',
-  production: 'https://api.example.invalid',
+  production: 'https://api.pamboo.asia',
 };
 
 export function getApiBaseUrl(): string {
@@ -20,13 +20,20 @@ export function getApiBaseUrl(): string {
   return apiBaseUrlByEnvironment[environment];
 }
 
-// The initial public release retains catalog and stock browsing while
-// consumer transaction writes remain disabled until an approved launch gate.
-export function isPublicTransactionEnabled(): boolean {
+// Keep the public release read-only while separately authorized UAT runs in preview.
+function isPreviewEnvironment(): boolean {
   try {
     const version = wx.getAccountInfoSync().miniProgram.envVersion;
     return version === 'develop' || version === 'trial';
   } catch {
     return false;
   }
+}
+
+export function isPublicTransactionEnabled(): boolean {
+  return isPreviewEnvironment();
+}
+
+export function isPublicAiCreationEnabled(): boolean {
+  return isPreviewEnvironment();
 }

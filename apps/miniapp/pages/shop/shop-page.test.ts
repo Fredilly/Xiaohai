@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { listProducts } from '../../services/commerce';
 
 vi.mock('../../services/commerce', () => ({ listProducts: vi.fn() }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 vi.mock('../../utils/real-visuals', () => ({
   resolveEditorialBookCover: (_title: string, url: string | null) => url ?? '',
 }));

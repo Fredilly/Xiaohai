@@ -1,5 +1,6 @@
 import type { CommissionAccount, ReferralLink, Withdrawal } from '@xiaohai/contracts/commission';
-import { request } from './commerce';
+import { isPublicTransactionEnabled } from '../config';
+import { CommerceApiError, request } from './commerce';
 
 export type { ReferralLink, CommissionAccount, Withdrawal };
 
@@ -11,6 +12,11 @@ export const getCommissionAccount = () => request<CommissionAccount>('/api/v1/co
 export const listWithdrawals = () =>
   request<{ withdrawals: Withdrawal[] }>('/api/v1/commissions/withdrawals');
 export const createWithdrawal = (amountMinor: number, clientRequestId: string) =>
-  request<Withdrawal>('/api/v1/commissions/withdrawals', 'POST', { amountMinor, clientRequestId });
+  isPublicTransactionEnabled()
+    ? request<Withdrawal>('/api/v1/commissions/withdrawals', 'POST', {
+        amountMinor,
+        clientRequestId,
+      })
+    : Promise.reject(new CommerceApiError(503));
 export const cancelWithdrawal = (id: string) =>
   request<Withdrawal>(`/api/v1/commissions/withdrawals/${id}/cancel`, 'POST');
