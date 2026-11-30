@@ -1,4 +1,4 @@
-import { consumerToken, clearConsumerSession } from './consumer-session';
+import { consumerToken, checkConsumerResponse } from './consumer-session';
 import type {
   FulfillmentMethod,
   FulfillmentQuote,
@@ -27,7 +27,7 @@ async function request<T>(
         fail: reject,
       }),
   );
-  if (response.statusCode === 401) clearConsumerSession();
+  checkConsumerResponse(session, response.statusCode);
   if (response.statusCode < 200 || response.statusCode >= 300) {
     const body = response.data as { error?: { code?: string } };
     throw new Error(body?.error?.code ?? `HTTP_${response.statusCode}`);
@@ -47,12 +47,14 @@ export const createFulfillmentOrder = (
   storeId: string,
   clientRequestId: string,
   addressId?: string,
+  expectedTotalMinor?: number,
 ) => {
   const referralCode = String(wx.getStorageSync('referral_code') || '');
   return request<{ orderId: string }>('/api/v1/fulfillment/orders', 'POST', {
     method,
     storeId,
     clientRequestId,
+    ...(expectedTotalMinor !== undefined ? { expectedTotalMinor } : {}),
     ...(/^[A-Z0-9_-]{8,32}$/.test(referralCode) ? { referralCode } : {}),
     ...(method === 'DELIVERY' && addressId ? { addressId } : {}),
   }).then((result) => {

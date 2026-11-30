@@ -19,3 +19,14 @@ export function getApiBaseUrl(): string {
   if (!environment) throw new Error('Unsupported WeChat environment version');
   return apiBaseUrlByEnvironment[environment];
 }
+
+// The initial public release retains catalog and stock browsing while
+// consumer transaction writes remain disabled until an approved launch gate.
+export function isPublicTransactionEnabled(): boolean {
+  try {
+    const version = wx.getAccountInfoSync().miniProgram.envVersion;
+    return version === 'develop' || version === 'trial';
+  } catch {
+    return false;
+  }
+}

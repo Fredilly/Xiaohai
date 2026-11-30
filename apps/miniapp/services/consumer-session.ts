@@ -21,6 +21,12 @@ export function consumerToken(): string {
   return token;
 }
 
+// A delayed 401 for an older account must never clear a newer login.
+export function checkConsumerResponse(requestToken: string, statusCode: number): void {
+  if (consumerToken() !== requestToken) throw new Error('CONSUMER_SESSION_CHANGED');
+  if (statusCode === 401 && requestToken) clearConsumerSession();
+}
+
 export function saveConsumerSession(token: string, expiresAt: string, userId: string) {
   wx.setStorageSync(tokenKey, token);
   wx.setStorageSync(expiryKey, expiresAt);

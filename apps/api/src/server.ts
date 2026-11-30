@@ -23,6 +23,10 @@ import {
   registerStoreCatalogReadRoutes,
 } from './commerce/store-catalog-read-routes.js';
 import { CatalogEditService } from './commerce/catalog-edit-service.js';
+import { registerStoreCatalogCreateRoutes } from './commerce/store-catalog-create-routes.js';
+import { ProductImageUploadService } from './commerce/product-image-upload-service.js';
+import { registerProductImageUploadRoutes } from './commerce/product-image-upload-routes.js';
+import { createMerchantImageStorage } from './commerce/merchant-image-storage.js';
 import { CatalogCorrectionService } from './commerce/catalog-correction-service.js';
 import { registerCatalogCorrectionRoutes } from './commerce/catalog-correction-routes.js';
 import { loadWeChatPayProvider } from './payments/wechat-pay.js';
@@ -76,6 +80,7 @@ import { registerHqReadRoutes } from './hq/hq-read-routes.js';
 import { StaffAdminService } from './hq/staff-admin-service.js';
 import { registerStaffAdminRoutes } from './hq/staff-admin-routes.js';
 import { RedisRateLimitStore } from './security/rate-limit.js';
+import { registerPublicLaunchWriteFreeze } from './security/public-transaction-freeze.js';
 
 const config = loadServiceConfig(process.env);
 const { db, pool } = createDatabase(process.env);
@@ -131,6 +136,7 @@ const app = buildApp({
   // Direct local development remains untrusted so X-Forwarded-For cannot spoof rate-limit identity.
   trustProxy: config.APP_ENV === 'dev' ? false : 1,
 });
+registerPublicLaunchWriteFreeze(app, config.APP_ENV);
 registerCommerceRoutes(app, { commerce, consumerSessions: sessions, staffAuthorization });
 const storeCatalogRead = new StoreCatalogReadService(db);
 registerStoreCatalogReadRoutes(app, {
@@ -143,11 +149,17 @@ registerStoreCatalogEditRoutes(app, {
   stores,
   catalog: new CatalogEditService(db, config.STAFF_SESSION_SECRET),
 });
+registerStoreCatalogCreateRoutes(app, { staffAuthorization, stores, commerce });
 registerHqCatalogEditRoutes(app, {
   staffAuthorization,
   stores: new StoreNetworkService(db),
   catalog: new StoreCatalogReadService(db),
   editor: new CatalogEditService(db, config.STAFF_SESSION_SECRET),
+});
+registerProductImageUploadRoutes(app, {
+  staffAuthorization,
+  stores,
+  images: new ProductImageUploadService(db, createMerchantImageStorage(process.env)),
 });
 registerCatalogCorrectionRoutes(app, {
   staffAuthorization,

@@ -73,4 +73,32 @@ describe('Mini Program M13 inventory service', () => {
 
     await expect(searchInventory()).rejects.toThrow('Inventory API 500');
   });
+
+  it('preserves the safe API error code needed to distinguish legacy query rejection', async () => {
+    requestMock.mockImplementation((options: WechatMiniprogram.RequestOption) => {
+      options.success?.({
+        data: { error: { code: 'INVALID_REQUEST' } },
+        statusCode: 400,
+      } as never);
+    });
+    await expect(searchInventory()).rejects.toMatchObject({
+      statusCode: 400,
+      apiCode: 'INVALID_REQUEST',
+    });
+  });
+
+  it('passes a precise store/SKU selector for book detail instead of broad text search', async () => {
+    requestMock.mockImplementation((options: WechatMiniprogram.RequestOption) => {
+      options.success?.({ data: { items: [] }, statusCode: 200 } as never);
+    });
+    const storeId = '11111111-1111-4111-8111-111111111111';
+    const skuId = '22222222-2222-4222-8222-222222222222';
+    await searchInventory({ storeId, skuId, availability: 'SALE', limit: 2 });
+    const url = (requestMock.mock.calls[0]?.[0] as { url: string }).url;
+    expect(url).toContain(`storeId=${storeId}`);
+    expect(url).toContain(`skuId=${skuId}`);
+    expect(url).toContain('availability=SALE');
+    expect(url).toContain('limit=2');
+    expect(url).not.toContain('&q=');
+  });
 });

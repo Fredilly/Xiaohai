@@ -1,4 +1,10 @@
 import {
+  merchantProductImageUploadSchema,
+  merchantProductImageUploadResultSchema,
+  merchantProductGalleryResponseSchema,
+  merchantProductGalleryUpdateSchema,
+  type MerchantProductImageUpload,
+  type MerchantProductGalleryUpdate,
   adminProductCreateInputSchema,
   bookLookupResponseSchema,
   adminProductUpdateInputSchema,
@@ -13,7 +19,7 @@ import {
 } from '@xiaohai/contracts/commerce';
 
 const configuredBase: unknown = import.meta.env.VITE_API_BASE_URL;
-const base = typeof configuredBase === 'string' ? configuredBase : 'http://127.0.0.1:3000';
+const base = typeof configuredBase === 'string' ? configuredBase : '';
 
 export class CatalogApiError extends Error {
   constructor(
@@ -137,9 +143,13 @@ export const updateAdminProduct = async (
 
 export async function listHqStoreCatalog(token: string, storeId: string) {
   const query = new URLSearchParams({ offset: '0', limit: '30' });
-  return storeCatalogResponseSchema.parse(
+  const result = storeCatalogResponseSchema.parse(
     await call(`/api/v1/staff/catalog/stores/${encodeURIComponent(storeId)}/items?${query}`, token),
   );
+  if (result.storeId !== storeId || result.items.some((item) => item.storeId !== storeId)) {
+    throw new Error('总部商品列表的门店上下文不一致');
+  }
+  return result;
 }
 
 export async function previewHqStoreCatalogEdit(
@@ -172,4 +182,45 @@ export async function updateHqStoreCatalog(
     storeCatalogEditRequestSchema.parse(input),
     previewToken,
   );
+}
+
+export async function uploadHqDraftProductImage(
+  token: string,
+  productId: string,
+  input: MerchantProductImageUpload,
+) {
+  return merchantProductImageUploadResultSchema.parse(
+    await call(
+      `/api/v1/staff/catalog/products/${encodeURIComponent(productId)}/images`,
+      token,
+      'POST',
+      merchantProductImageUploadSchema.parse(input),
+    ),
+  );
+}
+
+/** The HQ editor operates on the same shared product gallery as Store Web. */
+export async function getHqProductGallery(token: string, productId: string) {
+  const gallery = merchantProductGalleryResponseSchema.parse(
+    await call(`/api/v1/staff/catalog/products/${encodeURIComponent(productId)}/images`, token),
+  );
+  if (gallery.productId !== productId) throw new Error('总部商品图库身份不一致，请重新加载');
+  return gallery;
+}
+
+export async function updateHqProductGallery(
+  token: string,
+  productId: string,
+  input: MerchantProductGalleryUpdate,
+) {
+  const gallery = merchantProductGalleryResponseSchema.parse(
+    await call(
+      `/api/v1/staff/catalog/products/${encodeURIComponent(productId)}/images`,
+      token,
+      'PATCH',
+      merchantProductGalleryUpdateSchema.parse(input),
+    ),
+  );
+  if (gallery.productId !== productId) throw new Error('保存结果所属商品不一致，请重新加载');
+  return gallery;
 }

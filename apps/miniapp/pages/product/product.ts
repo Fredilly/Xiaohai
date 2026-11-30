@@ -1,40 +1,195 @@
 import { addCartItem, getProduct, type Product } from '../../services/commerce';
+import { consumerToken } from '../../services/consumer-session';
+import { InventoryApiError, searchInventory } from '../../services/inventory';
 import { detailAccessMessage } from '../../utils/detail-read-error';
-import { resolveEditorialBookCover } from '../../utils/real-visuals';
+import { isPublicTransactionEnabled } from '../../config';
+import {
+  presentCatalogProduct,
+  type DisplayProduct as PresentedProduct,
+} from '../../utils/catalog-presentation';
 
-type DisplayProduct = Product & { displayCoverUrl: string };
+type DisplayProduct = PresentedProduct & {
+  displayCoverUrl: string;
+  gallery: Array<{ key: number; url: string }>;
+};
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function detailGallery(product: Product): DisplayProduct['gallery'] {
+  const seen = new Set<string>(product.coverUrl ? [product.coverUrl] : []);
+  const gallery: DisplayProduct['gallery'] = [];
+  for (const url of product.mediaUrls ?? []) {
+    if (typeof url !== 'string' || !url.startsWith('https://') || seen.has(url)) continue;
+    seen.add(url);
+    gallery.push({ key: gallery.length, url });
+    if (gallery.length === 12) break;
+  }
+  return gallery;
+}
+
+async function readStoreSkuInventory(product: Product, storeId: string, skuId: string) {
+  try {
+    return await searchInventory({ storeId, skuId, availability: 'SALE', limit: 2 });
+  } catch (error) {
+    // Old Staging APIs reject the newly introduced `skuId` selector with 400.
+    // A bounded SKU-code search is read-only; exact identity and store pricing
+    // are still enforced by the caller. Never use a broad unscoped price.
+    if (
+      !(error instanceof InventoryApiError) ||
+      error.statusCode !== 400 ||
+      error.apiCode !== 'INVALID_REQUEST'
+    )
+      throw error;
+    const sku = product.skus.find((item) => item.id === skuId);
+    const code = sku?.code.trim() ?? '';
+    if (!code || code.length > 120) throw error;
+    const candidates = await searchInventory({
+      storeId,
+      q: code,
+      availability: 'SALE',
+      limit: 100,
+    });
+    if (candidates.some((item) => item.store.id !== storeId))
+      throw new Error('STORE_INVENTORY_CONTEXT_MISMATCH');
+    if (candidates.some((item) => item.sku.id === skuId && item.product.id !== product.id))
+      throw new Error('STORE_SKU_CONTEXT_MISMATCH');
+    return candidates.filter((item) => item.sku.id === skuId && item.product.id === product.id);
+  }
+}
 
 Page({
+  addInFlight: false,
+  readSequence: 0,
+  wasHidden: false,
+  pageClosed: false,
+  invalidStoreContext: false,
+  reloadOnShow: false,
+  pendingCartReview: false,
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     id: '',
+    storeId: '',
+    sourceSkuId: '',
+    storeInventoryMessage: '',
     product: null as DisplayProduct | null,
     loading: true,
     error: false,
     accessMessage: '',
     message: '',
+    addingSku: '',
   },
   onLoad(q: Record<string, string | undefined>) {
     const id = q.id ?? '';
     this.setData({ id });
+    const storeId = q.storeId?.trim() ?? '';
+    const skuId = q.skuId?.trim() ?? '';
+    if ((storeId || skuId) && (!uuidPattern.test(storeId) || !uuidPattern.test(skuId))) {
+      this.invalidStoreContext = true;
+      this.setData({
+        loading: false,
+        error: true,
+        accessMessage: '门店商品参数无效，请返回门店页重试。',
+      });
+      return;
+    }
+    this.setData({ storeId, sourceSkuId: skuId });
     if (id) void this.load(id);
     else this.setData({ loading: false, error: true });
   },
+  onShow() {
+    if (this.pageClosed || this.invalidStoreContext) return;
+    this.wasHidden = false;
+    if (this.reloadOnShow && this.data.id) {
+      this.reloadOnShow = false;
+      void this.load(this.data.id);
+    }
+  },
+  onHide() {
+    this.wasHidden = true;
+    this.reloadOnShow = true;
+    if (this.addInFlight) this.pendingCartReview = true;
+    this.readSequence++;
+    this.setData({ product: null, loading: false, message: '' });
+  },
+  onUnload() {
+    this.pageClosed = true;
+    this.wasHidden = true;
+    this.readSequence++;
+    this.setData({ product: null, message: '' });
+  },
   async load(id: string) {
-    this.setData({ loading: true, error: false, accessMessage: '', message: '' });
+    if (this.wasHidden || this.pageClosed || this.invalidStoreContext) return;
+    const sequence = ++this.readSequence;
+    this.setData({
+      product: null,
+      loading: true,
+      error: false,
+      accessMessage: '',
+      message: '',
+      storeInventoryMessage: '',
+    });
     try {
-      const product = await getProduct(id);
+      let product = await getProduct(id);
+      let storeInventoryMessage = '';
+      if (this.data.storeId) {
+        const { storeId, sourceSkuId } = this.data;
+        const items = await readStoreSkuInventory(product, storeId, sourceSkuId);
+        if (
+          items.some(
+            (item) =>
+              item.store.id !== storeId || item.sku.id !== sourceSkuId || item.product.id !== id,
+          )
+        )
+          throw new Error('STORE_INVENTORY_CONTEXT_MISMATCH');
+        const listedSku = product.skus.find((sku) => sku.id === sourceSkuId);
+        if (items.length > 1 || (items.length && !listedSku))
+          throw new Error('STORE_SKU_CONTEXT_MISMATCH');
+        const listing = items[0];
+        const sellable =
+          Boolean(listing?.sellAvailable) &&
+          Boolean(listedSku?.availableForSale) &&
+          Number.isSafeInteger(listing?.stock.available) &&
+          (listing?.stock.available ?? 0) > 0 &&
+          Number.isSafeInteger(listing?.sku.priceMinor) &&
+          (listing?.sku.priceMinor ?? -1) >= 0;
+        product = {
+          ...product,
+          skus:
+            sellable && listedSku && listing
+              ? [{ ...listedSku, priceMinor: listing.sku.priceMinor }]
+              : [],
+        };
+        if (!sellable) storeInventoryMessage = '本店当前无可购买库存，请返回门店页重新查询。';
+      }
+      if (
+        sequence !== this.readSequence ||
+        this.data.id !== id ||
+        this.wasHidden ||
+        this.pageClosed
+      )
+        return;
+      if (product.id !== id) throw new Error('PRODUCT_CONTEXT_MISMATCH');
       this.setData({
         product: {
-          ...product,
-          displayCoverUrl: resolveEditorialBookCover(
-            product.title ?? product.name,
-            product.coverUrl,
-          ),
+          ...presentCatalogProduct(product),
+          gallery: detailGallery(product),
         },
+        storeInventoryMessage,
         loading: false,
         error: false,
+        ...(this.pendingCartReview
+          ? { message: '上次加入购物车的结果，请先到购物车核对后再试。' }
+          : {}),
       });
+      this.pendingCartReview = false;
     } catch (error) {
+      if (
+        sequence !== this.readSequence ||
+        this.data.id !== id ||
+        this.wasHidden ||
+        this.pageClosed
+      )
+        return;
       this.setData({
         loading: false,
         error: true,
@@ -44,18 +199,59 @@ Page({
     }
   },
   retry() {
-    if (this.data.id && !this.data.loading && !this.data.accessMessage)
+    if (
+      !this.invalidStoreContext &&
+      !this.wasHidden &&
+      !this.pageClosed &&
+      this.data.id &&
+      !this.data.loading &&
+      !this.data.accessMessage
+    )
       void this.load(this.data.id);
   },
   async add(e: WechatMiniprogram.TouchEvent) {
+    if (!isPublicTransactionEnabled() || this.addInFlight || this.wasHidden || this.pageClosed)
+      return;
+    const skuId = String(e.currentTarget.dataset.sku ?? '');
+    if (!this.data.product?.skus.some((sku) => sku.id === skuId && sku.availableForSale)) return;
+    const session = consumerToken();
+    if (!session) {
+      this.setData({ message: '请先微信登录后加入购物车。' });
+      return;
+    }
+    const productId = this.data.product.id;
+    const sequence = this.readSequence;
+    const canPublish = () =>
+      !this.wasHidden &&
+      !this.pageClosed &&
+      this.readSequence === sequence &&
+      this.data.product?.id === productId &&
+      consumerToken() === session;
+    this.addInFlight = true;
+    this.setData({ addingSku: skuId, message: '' });
     try {
-      await addCartItem(String(e.currentTarget.dataset.sku), 1);
-      this.setData({ message: '已加入购物车' });
+      await addCartItem(skuId, 1);
+      if (canPublish()) this.setData({ message: '已加入购物车' });
     } catch {
-      this.setData({ message: '加入失败；请先登录或检查商品状态' });
+      if (canPublish())
+        this.setData({ message: '加入结果未确认，请先查看购物车再重试，避免重复添加。' });
+    } finally {
+      this.addInFlight = false;
+      if (!this.pageClosed) {
+        this.setData({ addingSku: '' });
+        if (!this.wasHidden && consumerToken() !== session)
+          this.setData({ message: '登录状态已变化，请核对当前账号的购物车。' });
+        else if (
+          !this.wasHidden &&
+          this.readSequence !== sequence &&
+          this.data.product?.id === productId
+        )
+          this.setData({ message: '加入结果请以购物车为准，重试前请先核对。' });
+      }
     }
   },
   coverError(event: WechatMiniprogram.TouchEvent) {
+    if (this.wasHidden || this.pageClosed) return;
     const product = this.data.product;
     const id = String(event.currentTarget.dataset.id ?? '');
     const failedUrl = String(event.currentTarget.dataset.src ?? '');
@@ -64,7 +260,47 @@ Page({
       return;
     this.setData({ 'product.displayCoverUrl': '' });
   },
+  galleryError(event: WechatMiniprogram.TouchEvent) {
+    if (this.wasHidden || this.pageClosed) return;
+    const product = this.data.product;
+    const id = String(event.currentTarget.dataset.id ?? '');
+    const index = Number(event.currentTarget.dataset.index);
+    const failedUrl = String(event.currentTarget.dataset.src ?? '');
+    if (
+      !product ||
+      product.id !== id ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      !failedUrl ||
+      product.gallery[index]?.url !== failedUrl
+    )
+      return;
+    this.setData({
+      'product.gallery': product.gallery.map((image, current) =>
+        current === index ? { ...image, url: '' } : image,
+      ),
+    });
+  },
+  previewGallery(event: WechatMiniprogram.TouchEvent) {
+    if (this.wasHidden || this.pageClosed) return;
+    const product = this.data.product;
+    const id = String(event.currentTarget.dataset.id ?? '');
+    const current = String(event.currentTarget.dataset.src ?? '');
+    if (!product || product.id !== id || !current) return;
+    const urls = [
+      ...new Set(
+        [product.displayCoverUrl, ...product.gallery.map((image) => image.url)].filter(Boolean),
+      ),
+    ];
+    if (urls.includes(current)) void wx.previewImage({ current, urls });
+  },
   openCart() {
-    void wx.navigateTo({ url: '/pages/cart/cart' });
+    if (!isPublicTransactionEnabled() || this.addInFlight || this.wasHidden || this.pageClosed)
+      return;
+    void wx.navigateTo({
+      url: this.data.storeId
+        ? `/pages/cart/cart?storeId=${encodeURIComponent(this.data.storeId)}`
+        : '/pages/cart/cart',
+    });
   },
 });

@@ -15,12 +15,11 @@ import {
 } from '@xiaohai/db';
 import { CommerceService } from '../src/commerce/commerce-service.js';
 import { StoreCatalogReadService } from '../src/commerce/store-catalog-read-service.js';
+import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
 
-const databaseUrl = process.env.DATABASE_URL;
-const disposableDatabase =
-  databaseUrl && /^\/xiaohai_(test|pr160_uat|pr161_uat)$/.test(new URL(databaseUrl).pathname)
-    ? createDatabase(process.env)
-    : null;
+const disposableDatabase = assertMeipingApplyDisposableDatabase(process.env)
+  ? createDatabase(process.env)
+  : null;
 const suite = disposableDatabase ? describe : describe.skip;
 
 suite('HQ catalog create and optimistic update on disposable PostgreSQL', () => {
@@ -329,6 +328,10 @@ suite('HQ catalog create and optimistic update on disposable PostgreSQL', () => 
         name: 'HQ Non-book Integration ' + suffix,
         description: 'Isolated non-book fixture',
         status: 'ACTIVE' as const,
+        mediaUrls: [
+          'https://cdn.example.com/sku-front.jpg',
+          'https://cdn.example.com/sku-back.jpg',
+        ],
         book: null,
         sku: {
           code: 'HQ-NONBOOK-SKU-' + suffix,
@@ -341,9 +344,15 @@ suite('HQ catalog create and optimistic update on disposable PostgreSQL', () => 
       const nonBook = await commerce.createAdminProduct(nonBookInput, actor!.id, randomUUID());
       nonBookId = nonBook.id;
       expect(nonBook.book).toBeNull();
+      expect(nonBook.mediaUrls).toEqual(nonBookInput.mediaUrls);
       const nonBookEdit = {
         ...nonBookInput,
         name: 'Updated non-book fixture',
+        mediaUrls: [
+          'https://cdn.example.com/sku-back.jpg',
+          'https://cdn.example.com/sku-front.jpg',
+          'https://cdn.example.com/sku-detail.jpg',
+        ],
         sku: { ...nonBookInput.sku, priceMinor: 1000 },
         expectedProductVersion: 0,
         expectedSkuId: nonBook.skuId,
@@ -367,6 +376,8 @@ suite('HQ catalog create and optimistic update on disposable PostgreSQL', () => 
       expect(updatedNonBook.name).toBe('Updated non-book fixture');
       expect(updatedNonBook.sku.priceMinor).toBe(1000);
       expect(updatedNonBook.book).toBeNull();
+      expect(updatedNonBook.mediaUrls).toEqual(nonBookEdit.mediaUrls);
+      expect((await commerce.getProduct(nonBook.id)).mediaUrls).toEqual(nonBookEdit.mediaUrls);
       const auditCountBeforeInvalidBook = (
         await db
           .select({ id: auditLogs.id })
@@ -452,6 +463,8 @@ suite('HQ catalog create and optimistic update on disposable PostgreSQL', () => 
         skuId: nonBook.skuId,
         bookId: null,
         editionId: null,
+        mediaCount: 3,
+        changedFields: ['product', 'sku', 'media'],
       });
       const [extraSku] = await db
         .insert(skus)
