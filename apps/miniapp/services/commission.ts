@@ -19,4 +19,6 @@ export const createWithdrawal = (amountMinor: number, clientRequestId: string) =
       })
     : Promise.reject(new CommerceApiError(503));
 export const cancelWithdrawal = (id: string) =>
-  request<Withdrawal>(`/api/v1/commissions/withdrawals/${id}/cancel`, 'POST');
+  isPublicTransactionEnabled()
+    ? request<Withdrawal>(`/api/v1/commissions/withdrawals/${id}/cancel`, 'POST')
+    : Promise.reject(new CommerceApiError(503));
