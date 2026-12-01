@@ -112,6 +112,34 @@ describe('mixed goods and book catalog presentation (#208)', () => {
     expect(view.galleryUrls).toEqual(['https://cdn.example.com/products/detail1.jpg']);
   });
 
+  it('skips insecure and blank image URLs before choosing the first real merchant cover', () => {
+    const view = presentCatalogProduct(
+      fixture({
+        coverUrl: 'http://assets.example.com/old-cover.jpg',
+        mediaUrls: [
+          '',
+          'http://assets.example.com/old-gallery.jpg',
+          ' https://assets.example.com/new-cover.jpg ',
+          'https://assets.example.com/new-cover.jpg',
+          'https://assets.example.com/detail.jpg',
+        ],
+      }),
+    );
+    expect(view.displayCoverUrl).toBe('https://assets.example.com/new-cover.jpg');
+    expect(view.galleryUrls).toEqual([
+      'https://assets.example.com/new-cover.jpg',
+      'https://assets.example.com/detail.jpg',
+    ]);
+  });
+
+  it('shows no non-book cover when image candidates are not public HTTPS URLs', () => {
+    const view = presentCatalogProduct(
+      fixture({ coverUrl: 'file:///etc/hosts', mediaUrls: ['http://localhost/private.jpg'] }),
+    );
+    expect(view.displayCoverUrl).toBe('');
+    expect(view.galleryUrls).toEqual([]);
+  });
+
   it('does not advertise a price as purchasable when every SKU is disabled', () => {
     const view = presentCatalogProduct(
       fixture({

@@ -9,6 +9,26 @@ export type DisplayProduct = Product & {
   displayPriceText: string;
 };
 
+/** Keep invalid or private historical image sources out of WeChat image widgets. */
+function publicCatalogImageUrl(candidate: string | null | undefined): string {
+  const value = candidate?.trim() ?? '';
+  if (!value || value.length > 2048) return '';
+  // Do not depend on the URL global in the Mini Program runtime. The API also
+  // rejects private/signed media, but cached and older catalog data needs a
+  // presentation-side fallback when it contains an unusable image address.
+  const match = /^https:\/\/([^/?#\s@:]+)\/[^?#\s]+$/.exec(value);
+  if (!match) return '';
+  const host = match[1]!.toLowerCase();
+  if (
+    !host.includes('.') ||
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) ||
+    /(?:^|\.)(?:localhost|local|internal|invalid)$/.test(host)
+  ) {
+    return '';
+  }
+  return value;
+}
+
 /**
  * A non-book merchandise product has no book edition. Do not infer book identity
  * from a matching product name: editorial fallback covers belong to books only.
@@ -17,9 +37,11 @@ export function presentCatalogProduct(product: Product): DisplayProduct {
   const isBook = Boolean(product.title || product.author || product.isbn || product.publisher);
   // Prefer real merchant media over title-based fallback art. No separate
   // coverUrl is required when the product already has approved gallery media.
+  const merchantCoverUrl = publicCatalogImageUrl(product.coverUrl);
+  const mediaUrls = [...new Set((product.mediaUrls ?? []).map(publicCatalogImageUrl).filter(Boolean))];
   const displayCoverUrl =
-    product.coverUrl?.trim() ||
-    product.mediaUrls?.[0] ||
+    merchantCoverUrl ||
+    mediaUrls[0] ||
     (isBook ? resolveEditorialBookCover(product.title ?? product.name, null) : '');
 
   const displaySubtitle = isBook
@@ -42,6 +64,6 @@ export function presentCatalogProduct(product: Product): DisplayProduct {
         : '暂不可购买'
       : `参考价 ¥${(lowestPrice / 100).toFixed(2)}${purchasableSkus.length > 1 ? ' 起' : ''}`;
 
-  const galleryUrls = [...new Set([displayCoverUrl, ...(product.mediaUrls ?? [])].filter(Boolean))];
+  const galleryUrls = [...new Set([displayCoverUrl, ...mediaUrls].filter(Boolean))];
   return { ...product, isBook, displayCoverUrl, galleryUrls, displaySubtitle, displayPriceText };
 }
