@@ -17,6 +17,11 @@ const consumerWrites = [
   ['POST', '/api/v1/staff/commissions/future-write'],
   ['POST', '/api/v1/staff/finance/reconciliation-runs'],
   ['POST', '/api/v1/staff/delivery-zones'],
+  ['POST', '/api/v1/staff/inventory/food-stock/intake'],
+  ['POST', '/api/v1/staff/inventory/food-stock/disposition'],
+  ['POST', '/api/v1/staff/inventory/food-stock/movements'],
+  ['POST', '/api/v1/staff/inventory/food-stock/physical-returns'],
+  ['PATCH', '/api/v1/staff/inventory/food-stock/future-write'],
   ['POST', '/api/v1/payments/wechat'],
   ['POST', '/api/v1/staff/ai/jobs'],
   ['POST', '/api/v1/staff/ai/jobs/any-id/retry'],
@@ -47,6 +52,7 @@ function fixture(environment: string) {
   }
   app.get('/api/v1/catalog/products', () => ({ products: [] }));
   app.get('/api/v1/commerce/orders', () => ({ orders: [] }));
+  app.get('/api/v1/staff/inventory/food-stock', () => ({ items: [] }));
   app.post('/api/v1/fulfillment/quote', () => ({ quote: true }));
   app.get('/api/v1/ai/story/works', () => ({ works: [] }));
   app.get('/api/v1/ai/picture-books', () => ({ pictureBooks: [] }));
@@ -75,6 +81,7 @@ describe('production launch transaction freeze', () => {
       for (const [method, url] of [
         ['GET', '/api/v1/catalog/products'],
         ['GET', '/api/v1/commerce/orders'],
+        ['GET', '/api/v1/staff/inventory/food-stock'],
         ['POST', '/api/v1/fulfillment/quote'],
         ['GET', '/api/v1/ai/story/works'],
         ['GET', '/api/v1/ai/picture-books'],
@@ -101,11 +108,12 @@ describe('production launch transaction freeze', () => {
         ['POST', '/api/v1/rentals'],
         ['POST', '/api/v1/rentals/any-id/cancel'],
         ['DELETE', '/api/v1/commerce/cart/items/any-id'],
+        ['POST', '/api/v1/staff/inventory/food-stock/intake'],
       ] as const) {
         const response = await app.inject({ method, url, payload: {} });
         expect(response.statusCode, url).toBe(200);
       }
-      expect(write).toHaveBeenCalledTimes(3);
+      expect(write).toHaveBeenCalledTimes(4);
     } finally {
       await app.close();
     }

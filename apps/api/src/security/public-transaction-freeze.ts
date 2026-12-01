@@ -48,10 +48,15 @@ export function registerPublicLaunchWriteFreeze(app: FastifyInstance, environmen
       isMutation &&
       (route?.startsWith('/api/v1/commissions/withdrawals') ||
         route?.startsWith('/api/v1/staff/commissions/'));
+    // Food batch changes are retained for isolated UAT but cannot be enabled
+    // on the public launch merely by flipping FOOD_STOCK_WRITES_ENABLED.
+    const isDeferredFoodStockWrite =
+      isMutation && route?.startsWith('/api/v1/staff/inventory/food-stock/');
     if (
       !route ||
       (!isDeferredAiWrite &&
         !isDeferredCommissionWrite &&
+        !isDeferredFoodStockWrite &&
         !frozenConsumerWrites.has(`${request.method} ${route}`))
     ) {
       done();
