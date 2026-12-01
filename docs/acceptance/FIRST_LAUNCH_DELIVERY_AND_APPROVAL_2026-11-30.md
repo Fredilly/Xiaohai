@@ -1,6 +1,23 @@
 # 小海童话 V1：交付核对与上线审批材料（2026-11-30）
 
-**状态：工程已具备部分首发能力，但截至本次核对为 `NO-GO`。** 本材料是基于代码、CI 和既有现场回执的验收归并，不是新的需求清单，不构成部署、迁移或真实业务写入授权。
+**状态：2026-11-30 原始核对为 `NO-GO`；2026-12-01 最新增量见下节，正式上线仍为 `NO-GO`。** 本材料是基于代码、CI 和既有现场回执的验收归并，不是新的需求清单，不构成部署、迁移或真实业务写入授权。下文保留原始时点数据，避免把旧回执误写成当前现场。
+
+## 2026-12-01 增量交付与现场回执（替代下文过时的运行版本描述）
+
+| 核验对象 | 当前可核验结果 | 状态 |
+| --- | --- | --- |
+| 原集成分支 `codex/local-release-integration` | HEAD [`95399013`](https://github.com/Fredilly/Xiaohai/commit/95399013db3f58121aa13b4272eb149d207c4ea7)；未创建 PR、未合并或覆盖 `main`。这**不是**已部署的 f52 构建。 | **代码已保存** |
+| 总部商品主档创建/编辑 | [`95399013`](https://github.com/Fredilly/Xiaohai/commit/95399013db3f58121aa13b4272eb149d207c4ea7)：保存中同步防重复提交、冻结表单与关闭动作。 | **代码验收 PASS** |
+| 总部门店商品资料与独立售价 | [`ad6f31aa`](https://github.com/Fredilly/Xiaohai/commit/ad6f31aa79b12ff6b531842ceded72bd28f81d9d)、[`1ab9668c`](https://github.com/Fredilly/Xiaohai/commit/1ab9668c0a90b13bdff953388e86feb8ca425077)：防重复保存，连续选择不同 SKU 时旧查询不覆盖新编辑对象。 | **代码验收 PASS** |
+| 门店商品资料与草稿创建 | [`9e948e0e`](https://github.com/Fredilly/Xiaohai/commit/9e948e0e6a3a55a8eb670da9052fde0c2491fd9f)：保存中锁定表单/关闭操作并同步阻止二次提交，沿用现有草稿幂等键。 | **代码验收 PASS** |
+| 本次受影响两端完整单测 | HQ：29 文件 **108/108 PASS**；Store：31 文件 **107/107 PASS**；最新整合源码的两端 TypeScript/Vite 生产构建 PASS。既有正式版禁写用例包含在两端套件内。 | **代码/构建 PASS** |
+| Staging 数据库 | [#245 V5 最终回执](https://github.com/Fredilly/Xiaohai/issues/245#issuecomment-7304250382) 记载当前 journal **43**，V5 操作前后 DML 基准计数不变，未执行新迁移；这取代下文 11 月 30 日的“journal 40”旧状态。 | **按操作员回执 PASS；本轮未独立连接核验** |
+| Staging 实际四端 | 同一回执记载 V5 的 f52 API/Worker 定点更新与健康检查通过，但 Web 切换前因脚本变量初始化失败，已按批准完整回退：**API/Worker=c4a，Store/HQ=4fa**，健康/就绪 200/200，锁与临时凭证清理完成。| **f52 四端上线 FAIL / 安全回退 PASS** |
+| 独占窗口与操作授权 | [#245 V5 授权](https://github.com/Fredilly/Xiaohai/issues/245#issuecomment-7304101144) 一次额度已由上述执行消耗，不能重用。没有在本次代码工作中获取新的 Staging 操作授权。 | **无可复用执行额度** |
+
+**本次没有执行** SSH、数据库写入、备份、迁移、镜像上传、Staging 部署、Web 切换、GitHub Variable 修改、生产操作或付费 AI。暂缓开放的功能保留已有代码与禁写保护。上述新增通过项属于集成分支的离线源码/构建验收，**不代表 Staging 或正式微信小程序已运行这些改动**。
+
+**仍未取得的首发现场签收：** 当前精确发布 SHA 的 Store/HQ 两店隔离角色、共享商品与各店独立售价实际读写/冲突 UAT、实拍 BOS 主图与相册在微信可加载的证据、微信 DevTools 和 iOS/Android 真机、生产域名与资质，以及受控四端发布后版本/健康/RBAC/回退的完整核验。以上项目维持 `NOT VERIFIED`，不会因为 215 项前端单测或旧 Staging 健康回执自动升级为 PASS。
 
 ## 期限与冻结范围
 
