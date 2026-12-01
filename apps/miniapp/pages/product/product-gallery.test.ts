@@ -25,6 +25,7 @@ vi.mock('../../utils/real-visuals', () => ({
 
 type Detail = {
   id: string;
+  displayCoverUrl?: string;
   gallery: Array<{ key: number; url: string }>;
   skus?: Array<{ id: string; availableForSale: boolean }>;
 };
@@ -138,6 +139,33 @@ function failedImage(productId: string, index: number, src: string) {
 }
 
 describe('product detail media gallery (#208)', () => {
+  it('does not repeat the first gallery photo when it also supplies the missing main cover', async () => {
+    mocks.getProduct.mockResolvedValueOnce({
+      id: 'product-with-gallery-only',
+      name: '仅有详情图片的商品',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      coverUrl: null,
+      mediaUrls: [
+        'https://bos.example.com/cover-from-gallery.jpg',
+        'https://bos.example.com/detail.jpg',
+        'https://bos.example.com/detail.jpg',
+      ],
+      skus: [],
+    });
+    const page = makePage();
+    page.data.id = 'product-with-gallery-only';
+    await page.load.call(page, 'product-with-gallery-only');
+    expect(page.data.product?.displayCoverUrl).toBe(
+      'https://bos.example.com/cover-from-gallery.jpg',
+    );
+    expect(page.data.product?.gallery).toEqual([
+      { key: 0, url: 'https://bos.example.com/detail.jpg' },
+    ]);
+  });
+
   it('keeps the originating store in the cart link after a store-scoped product read', async () => {
     const navigateTo = vi.fn();
     vi.stubGlobal('wx', { navigateTo });

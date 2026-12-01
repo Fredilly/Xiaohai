@@ -15,8 +15,9 @@ type DisplayProduct = PresentedProduct & {
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function detailGallery(product: Product): DisplayProduct['gallery'] {
-  const seen = new Set<string>(product.coverUrl ? [product.coverUrl] : []);
+function detailGallery(product: Product, displayedCoverUrl: string): DisplayProduct['gallery'] {
+  // The main cover may come from the first gallery image when coverUrl is absent.
+  const seen = new Set<string>(displayedCoverUrl ? [displayedCoverUrl] : []);
   const gallery: DisplayProduct['gallery'] = [];
   for (const url of product.mediaUrls ?? []) {
     if (typeof url !== 'string' || !url.startsWith('https://') || seen.has(url)) continue;
@@ -169,10 +170,11 @@ Page({
       )
         return;
       if (product.id !== id) throw new Error('PRODUCT_CONTEXT_MISMATCH');
+      const presented = presentCatalogProduct(product);
       this.setData({
         product: {
-          ...presentCatalogProduct(product),
-          gallery: detailGallery(product),
+          ...presented,
+          gallery: detailGallery(product, presented.displayCoverUrl),
         },
         storeInventoryMessage,
         loading: false,
