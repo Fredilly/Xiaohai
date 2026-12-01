@@ -85,13 +85,12 @@ export class InventorySearchService {
       ? await this.db
           .selectDistinct({ skuId: foodBatches.skuId })
           .from(foodBatches)
+          // Food purchasing is blocked by SKU globally in CommerceService;
+          // keep this public availability flag consistent across stores.
           .where(
-            and(
-              eq(foodBatches.storeId, input.storeId),
-              inArray(
-                foodBatches.skuId,
-                rows.map((row) => row.skuId),
-              ),
+            inArray(
+              foodBatches.skuId,
+              rows.map((row) => row.skuId),
             ),
           )
       : [];

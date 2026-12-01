@@ -69,7 +69,7 @@ describe('public non-book inventory SQL boundary (offline)', () => {
     });
     expect(captured).toHaveLength(2);
     expect(captured[1]!.sql).toContain('"food_batches"');
-    expect(captured[1]!.params).toContain(storeId);
     expect(captured[1]!.params).toContain(skuId);
+    expect(captured[1]!.params).not.toContain(storeId);
   });
 });
