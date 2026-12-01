@@ -1,6 +1,6 @@
 import { addCartItem, getProduct, type Product } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
-import { InventoryApiError, searchInventory } from '../../services/inventory';
+import { InventoryApiError, searchInventory, searchStoreProducts } from '../../services/inventory';
 import { detailAccessMessage } from '../../utils/detail-read-error';
 import { isPublicTransactionEnabled } from '../../config';
 import {
@@ -30,6 +30,18 @@ function detailGallery(product: PresentedProduct): DisplayProduct['gallery'] {
 }
 
 async function readStoreSkuInventory(product: Product, storeId: string, skuId: string) {
+  // The legacy inventory/books endpoint intentionally excludes non-book SKUs.
+  // Use the separate read-only store merchandise endpoint for these products.
+  if (!product.title && !product.author && !product.isbn && !product.publisher) {
+    const goods = await searchStoreProducts({ storeId, skuId, limit: 2 });
+    return goods.map((item) => ({
+      store: { id: item.storeId },
+      product: item.product,
+      sku: item.sku,
+      stock: item.stock,
+      sellAvailable: item.sellAvailable,
+    }));
+  }
   try {
     return await searchInventory({ storeId, skuId, availability: 'SALE', limit: 2 });
   } catch (error) {
@@ -147,21 +159,35 @@ Page({
         if (items.length > 1 || (items.length && !listedSku))
           throw new Error('STORE_SKU_CONTEXT_MISMATCH');
         const listing = items[0];
-        const sellable =
-          Boolean(listing?.sellAvailable) &&
-          Boolean(listedSku?.availableForSale) &&
+        const isNonBook = !product.title && !product.author && !product.isbn && !product.publisher;
+        const hasScopedStock =
+          Boolean(listedSku) &&
           Number.isSafeInteger(listing?.stock.available) &&
           (listing?.stock.available ?? 0) > 0 &&
           Number.isSafeInteger(listing?.sku.priceMinor) &&
           (listing?.sku.priceMinor ?? -1) >= 0;
+        // Food SKUs may be intentionally unavailable for sale, but their
+        // store-local stock and reference price remain safe to inspect.
+        const showSku =
+          hasScopedStock &&
+          (isNonBook || (Boolean(listedSku?.availableForSale) && Boolean(listing?.sellAvailable)));
         product = {
           ...product,
           skus:
-            sellable && listedSku && listing
-              ? [{ ...listedSku, priceMinor: listing.sku.priceMinor }]
+            showSku && listedSku && listing
+              ? [
+                  {
+                    ...listedSku,
+                    priceMinor: listing.sku.priceMinor,
+                    availableForSale: listedSku.availableForSale && listing.sellAvailable,
+                  },
+                ]
               : [],
         };
-        if (!sellable) storeInventoryMessage = '本店当前无可购买库存，请返回门店页重新查询。';
+        if (!showSku)
+          storeInventoryMessage = isNonBook
+            ? '本店当前无公开库存或售价，请返回门店页重新查询。'
+            : '本店当前无可购买库存，请返回门店页重新查询。';
       }
       if (
         sequence !== this.readSequence ||

@@ -1,12 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { searchInventory } from '../../services/inventory';
+import { searchInventory, searchStoreProducts } from '../../services/inventory';
 import { getStore } from '../../services/stores';
 
-vi.mock('../../services/inventory', () => ({ searchInventory: vi.fn() }));
+vi.mock('../../services/inventory', () => ({
+  searchInventory: vi.fn(),
+  searchStoreProducts: vi.fn(),
+}));
 vi.mock('../../services/stores', () => ({ getStore: vi.fn() }));
 vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 
 const inventory = vi.mocked(searchInventory);
+const merchandise = vi.mocked(searchStoreProducts);
 const storeRead = vi.mocked(getStore);
 const navigateTo = vi.fn();
 const setNavigationBarTitle = vi.fn();
@@ -25,6 +29,7 @@ const book = {
 type StorePage = {
   readSequence: number;
   inventorySequence: number;
+  merchandiseSequence: number;
   wasHidden: boolean;
   pageClosed: boolean;
   data: {
@@ -42,6 +47,14 @@ type StorePage = {
       available: number;
       priceText: string;
     }>;
+    merchandiseItems: Array<{
+      key: string;
+      productId: string;
+      available: number;
+      priceText: string;
+    }>;
+    merchandiseLoading: boolean;
+    merchandiseError: boolean;
   };
   setData(patch: Record<string, unknown>): void;
   onLoad(query: Record<string, string>): void;
@@ -50,6 +63,7 @@ type StorePage = {
   onUnload(): void;
   onInventoryQueryInput(event: { detail: { value: string } }): void;
   searchStoreBooks(): void;
+  openMerchandiseProduct(event: { currentTarget: { dataset: { id: string } } }): void;
   openInventoryProduct(event: { currentTarget: { dataset: { id: string } } }): void;
   openInventoryRental(event: { currentTarget: { dataset: { id: string } } }): void;
 };
@@ -67,6 +81,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   storeRead.mockResolvedValue(store as never);
   inventory.mockResolvedValue([book] as never);
+  merchandise.mockResolvedValue([]);
 });
 
 function page(): StorePage {
@@ -74,9 +89,10 @@ function page(): StorePage {
     ...definition,
     readSequence: 0,
     inventorySequence: 0,
+    merchandiseSequence: 0,
     wasHidden: false,
     pageClosed: false,
-    data: { ...definition.data, inventoryItems: [] },
+    data: { ...definition.data, inventoryItems: [], merchandiseItems: [] },
     setData(patch) {
       Object.assign(this.data, patch);
     },
@@ -84,6 +100,78 @@ function page(): StorePage {
 }
 
 describe('Public inventory in store detail', () => {
+  it('shows only this store’s ordinary SKU price and opens its scoped product read', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const skuId = '33333333-3333-4333-8333-333333333333';
+    const productId = '55555555-5555-4555-8555-555555555555';
+    storeRead.mockResolvedValueOnce({ ...store, id: storeId } as never);
+    merchandise.mockResolvedValueOnce([
+      {
+        storeId,
+        product: { id: productId, name: '饼干', coverUrl: null },
+        sku: { id: skuId, code: 'FOOD-01', name: '盒装', priceMinor: 1290 },
+        stock: { available: 3 },
+        sellAvailable: false,
+      },
+    ]);
+    const current = page();
+    current.onLoad({ id: storeId });
+    await vi.waitFor(() => expect(current.data.merchandiseItems).toHaveLength(1));
+    expect(merchandise).toHaveBeenCalledExactlyOnceWith({ storeId, q: undefined, limit: 30 });
+    expect(current.data.merchandiseItems[0]).toMatchObject({
+      productId,
+      available: 3,
+      priceText: '¥12.90',
+    });
+    current.openMerchandiseProduct({ currentTarget: { dataset: { id: 'wrong-sku' } } });
+    expect(navigateTo).not.toHaveBeenCalled();
+    current.openMerchandiseProduct({ currentTarget: { dataset: { id: skuId } } });
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith({
+      url: `/pages/product/product?id=${productId}&storeId=${storeId}&skuId=${skuId}`,
+    });
+  });
+
+  it('does not expose ordinary merchandise returned for a different store', async () => {
+    merchandise.mockResolvedValueOnce([
+      {
+        storeId: 'other-store',
+        product: { id: 'product-b', name: '串店商品', coverUrl: null },
+        sku: { id: 'sku-b', code: 'B', name: '单品', priceMinor: 100 },
+        stock: { available: 9 },
+        sellAvailable: true,
+      },
+    ]);
+    const current = page();
+    current.onLoad({ id: 'store-a' });
+    await vi.waitFor(() => expect(current.data.merchandiseError).toBe(true));
+    expect(current.data.merchandiseItems).toEqual([]);
+    current.openMerchandiseProduct({ currentTarget: { dataset: { id: 'sku-b' } } });
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('drops merchandise responses that arrive after the store page is hidden', async () => {
+    let resolveOld!: (value: Awaited<ReturnType<typeof searchStoreProducts>>) => void;
+    merchandise.mockImplementationOnce(() => new Promise((resolve) => (resolveOld = resolve)));
+    const current = page();
+    current.onLoad({ id: 'store-a' });
+    await vi.waitFor(() => expect(merchandise).toHaveBeenCalledOnce());
+    current.onHide();
+    resolveOld([
+      {
+        storeId: 'store-a',
+        product: { id: 'product-a', name: '旧商品', coverUrl: null },
+        sku: { id: 'sku-a', code: 'A', name: '单件', priceMinor: 990 },
+        stock: { available: 1 },
+        sellAvailable: true,
+      },
+    ]);
+    await Promise.resolve();
+    expect(current.data.merchandiseItems).toEqual([]);
+    expect(current.data.merchandiseLoading).toBe(false);
+    current.onShow();
+    await vi.waitFor(() => expect(merchandise).toHaveBeenCalledTimes(2));
+  });
+
   it('links only a listed rentable SKU to a store-scoped rental search', async () => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     storeRead.mockResolvedValueOnce({ ...store, id: storeId } as never);

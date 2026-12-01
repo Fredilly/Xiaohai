@@ -15,10 +15,14 @@ function fixture() {
   const app = Fastify({ logger: false });
   apps.push(app);
   const searchPublicBooks = vi.fn().mockResolvedValue({ items: [] });
+  const searchPublicStoreProducts = vi.fn().mockResolvedValue({ items: [] });
   registerInventoryRoutes(app, {
-    inventory: { searchPublicBooks } as unknown as InventorySearchService,
+    inventory: {
+      searchPublicBooks,
+      searchPublicStoreProducts,
+    } as unknown as InventorySearchService,
   });
-  return { app, searchPublicBooks };
+  return { app, searchPublicBooks, searchPublicStoreProducts };
 }
 
 describe('public store-and-SKU inventory lookup (#208)', () => {
@@ -51,5 +55,38 @@ describe('public store-and-SKU inventory lookup (#208)', () => {
       expect(response.json()).toMatchObject({ error: { code: 'INVALID_REQUEST' } });
     }
     expect(searchPublicBooks).not.toHaveBeenCalled();
+  });
+});
+
+describe('public non-book merchandise lookup', () => {
+  it('passes only validated store/SKU filters and remains a GET', async () => {
+    const { app, searchPublicBooks, searchPublicStoreProducts } = fixture();
+    const response = await app.inject({
+      url: `/api/v1/inventory/products?storeId=${storeId}&skuId=${skuId}&q=%E9%A5%BC%E5%B9%B2&limit=2`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ items: [] });
+    expect(searchPublicStoreProducts).toHaveBeenCalledExactlyOnceWith({
+      storeId,
+      skuId,
+      q: '饼干',
+      limit: 2,
+    });
+    expect(searchPublicBooks).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing/malformed store scope, unknown keys and excessive limits', async () => {
+    const { app, searchPublicStoreProducts } = fixture();
+    for (const query of [
+      '',
+      `skuId=${skuId}`,
+      'storeId=wrong',
+      `storeId=${storeId}&unknown=yes`,
+      `storeId=${storeId}&limit=101`,
+    ]) {
+      const response = await app.inject(`/api/v1/inventory/products?${query}`);
+      expect(response.statusCode).toBe(400);
+    }
+    expect(searchPublicStoreProducts).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addCartItem } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
-import { InventoryApiError, searchInventory } from '../../services/inventory';
+import { InventoryApiError, searchInventory, searchStoreProducts } from '../../services/inventory';
 
 const mocks = vi.hoisted(() => ({ getProduct: vi.fn() }));
 vi.mock('../../services/commerce', () => ({ getProduct: mocks.getProduct, addCartItem: vi.fn() }));
@@ -18,6 +18,7 @@ vi.mock('../../services/inventory', () => ({
     }
   },
   searchInventory: vi.fn(),
+  searchStoreProducts: vi.fn(),
 }));
 vi.mock('../../utils/real-visuals', () => ({
   resolveEditorialBookCover: (_title: string, url: string | null) => url ?? '',
@@ -142,6 +143,42 @@ function failedImage(productId: string, index: number, src: string) {
 }
 
 describe('product detail media gallery (#208)', () => {
+  it('uses exact non-book store stock and price without enabling deferred food purchasing', async () => {
+    const product = {
+      ...scopedProduct(),
+      name: '预包装饼干',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      skus: scopedProduct().skus.map((sku) => ({ ...sku, availableForSale: false })),
+    };
+    mocks.getProduct.mockResolvedValueOnce(product);
+    vi.mocked(searchStoreProducts).mockResolvedValueOnce([
+      {
+        storeId: scopedIds.storeId,
+        product: { id: scopedIds.productId, name: '预包装饼干', coverUrl: null },
+        sku: { id: scopedIds.skuId, code: 'BOOK-TEST', name: '盒装', priceMinor: 1390 },
+        stock: { available: 2 },
+        sellAvailable: false,
+      },
+    ]);
+    const page = makePage();
+    page.data.id = scopedIds.productId;
+    page.data.storeId = scopedIds.storeId;
+    page.data.sourceSkuId = scopedIds.skuId;
+    await page.load.call(page, scopedIds.productId);
+    expect(searchStoreProducts).toHaveBeenCalledExactlyOnceWith({
+      storeId: scopedIds.storeId,
+      skuId: scopedIds.skuId,
+      limit: 2,
+    });
+    expect(searchInventory).not.toHaveBeenCalled();
+    expect(page.data.product?.skus).toMatchObject([
+      { id: scopedIds.skuId, priceMinor: 1390, availableForSale: false },
+    ]);
+  });
+
   it('does not repeat the first gallery photo when it also supplies the missing main cover', async () => {
     mocks.getProduct.mockResolvedValueOnce({
       id: 'product-with-gallery-only',
