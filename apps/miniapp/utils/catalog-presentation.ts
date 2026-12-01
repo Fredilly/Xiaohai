@@ -40,7 +40,7 @@ export function presentCatalogProduct(product: Product): DisplayProduct {
       ? product.skus.length === 0
         ? '暂无报价'
         : '暂不可购买'
-      : `¥${(lowestPrice / 100).toFixed(2)}${purchasableSkus.length > 1 ? ' 起' : ''}`;
+      : `参考价 ¥${(lowestPrice / 100).toFixed(2)}${purchasableSkus.length > 1 ? ' 起' : ''}`;
 
   const galleryUrls = [...new Set([displayCoverUrl, ...(product.mediaUrls ?? [])].filter(Boolean))];
   return { ...product, isBook, displayCoverUrl, galleryUrls, displaySubtitle, displayPriceText };

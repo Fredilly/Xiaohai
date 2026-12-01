@@ -379,6 +379,9 @@ describe('product detail media gallery (#208)', () => {
     expect(template).not.toContain("product.isbn || '—'");
     expect(template).toContain('binderror="galleryError"');
     expect(template).toContain('wx:if="{{item.url}}"');
+    expect(template).toContain('wx:if="{{storeId}}"');
+    expect(template).toContain('以下为当前门店的参考售价，在线购买暂未开放。');
+    expect(template).toContain('以下为商品参考价，实际售价以所选门店为准。');
   });
 
   it('blocks double taps while a cart add is pending and preserves uncertain-write feedback', async () => {

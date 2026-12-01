@@ -21,7 +21,8 @@
         </view>
       </scroll-view>
     </view>
-    <text class="state-copy">{{!transactionsEnabled ? '以下为商品参考价，库存以所选门店实时查询结果为准。' : storeId ? '以下为当前门店的可售参考价，结算时将重新核对售价和库存。' : '以下为参考价，结算时按所选门店售价核对。'}}</text>
+    <text wx:if="{{storeId}}" class="state-copy">{{transactionsEnabled ? '以下为当前门店的可售参考价，结算时将重新核对售价和库存。' : '以下为当前门店的参考售价，在线购买暂未开放。'}}</text>
+    <text wx:else class="state-copy">以下为商品参考价，实际售价以所选门店为准。</text>
     <text wx:if="{{storeInventoryMessage}}" class="state-copy">{{storeInventoryMessage}}</text>
     <view class="sku-list"><view wx:for="{{product.skus}}" wx:key="id" class="sku-row"><view><text class="card-title">{{item.name}}</text><text class="price">¥{{item.priceMinor / 100}}</text></view><button wx:if="{{transactionsEnabled}}" class="primary-btn" data-sku="{{item.id}}" disabled="{{!item.availableForSale || addingSku}}" loading="{{addingSku === item.id}}" bindtap="add">{{item.availableForSale ? '加入购物车' : '暂不可购买'}}</button></view></view>
     <text wx:if="{{!transactionsEnabled}}" class="state-copy">首发版本仅提供商品和门店库存查询，在线购买暂未开放。</text>

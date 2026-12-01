@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { clearFailedShopCover } from './shop-display';
 
 describe('shop cover error fallback', () => {
+  it('labels unscoped catalog prices as reference prices even in the frozen release', () => {
+    const template = readFileSync(new URL('./shop.wxml', import.meta.url), 'utf8');
+    expect(template).toContain('{{item.displayPriceText}}');
+    expect(template).toContain('商品展示参考价，实际售价以门店库存查询为准；在线购买暂未开放。');
+  });
+
   const failedUrl = 'https://xiaohai-prod-assets.cd.bcebos.com/books/covers/missing.jpg';
 
   const products = [
