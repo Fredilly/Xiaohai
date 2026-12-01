@@ -1,5 +1,6 @@
 import type { HomeSection } from '../../services/home';
 import { resolveHomeEditorialFallback } from '../../utils/real-visuals';
+import { publicCatalogImageUrl } from '../../utils/catalog-presentation';
 
 // Historical local CMS seeds may still contain internal milestone labels.
 // Keep the CMS badge field for editorial labels while hiding release codes.
@@ -7,9 +8,14 @@ import { resolveHomeEditorialFallback } from '../../utils/real-visuals';
 // Keep unrelated media-less heroes free of mismatched photos, and let CMS media win.
 export function homeDisplaySections(sections: HomeSection[]): HomeSection[] {
   return sections.map((section) => {
-    if (section.sectionType === 'HERO' && !section.mediaUrl) {
+    if (section.sectionType === 'HERO') {
+      const safeUrl = publicCatalogImageUrl(section.mediaUrl);
+      if (safeUrl)
+        return safeUrl === section.mediaUrl ? section : { ...section, mediaUrl: safeUrl };
       const fallback = resolveHomeEditorialFallback(section.title, section.subtitle);
-      return fallback ? { ...section, mediaUrl: fallback } : section;
+      if (fallback) return { ...section, mediaUrl: fallback };
+      // Historical CMS records must not send private or signed media to WeChat.
+      return section.mediaUrl ? { ...section, mediaUrl: '' } : section;
     }
     if (section.sectionType !== 'FEATURE_GRID' || !Array.isArray(section.config.items))
       return section;
