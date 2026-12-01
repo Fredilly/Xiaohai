@@ -18,9 +18,19 @@ describe('HQ production launch financial controls', () => {
   });
 
   it('does not suppress staging commission UAT forms', () => {
-    vi.stubEnv('VITE_PUBLIC_LAUNCH_READ_ONLY', '');
+    vi.stubEnv('VITE_PUBLIC_LAUNCH_READ_ONLY', 'false');
     expect(launchFinancialWritesEnabled()).toBe(true);
     const commissions = renderToStaticMarkup(<CommissionManager token="synthetic" />);
     expect(commissions).toContain('创建草稿');
   });
+
+  it.each(['', 'unknown', 'False'])(
+    'keeps deferred HQ controls closed for an unapproved flag %s',
+    (flag) => {
+      vi.stubEnv('VITE_PUBLIC_LAUNCH_READ_ONLY', flag);
+      expect(launchFinancialWritesEnabled()).toBe(false);
+      const commissions = renderToStaticMarkup(<CommissionManager token="synthetic" />);
+      expect(commissions).not.toContain('创建草稿');
+    },
+  );
 });

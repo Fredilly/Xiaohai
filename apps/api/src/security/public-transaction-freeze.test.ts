@@ -13,6 +13,10 @@ const consumerWrites = [
   ['POST', '/api/v1/rentals/any-id/cancel'],
   ['POST', '/api/v1/staff/rentals/any-id/cancel'],
   ['POST', '/api/v1/commissions/withdrawals/any-id/cancel'],
+  ['PATCH', '/api/v1/commissions/withdrawals/any-id/review-future'],
+  ['POST', '/api/v1/staff/commissions/future-write'],
+  ['POST', '/api/v1/staff/finance/reconciliation-runs'],
+  ['POST', '/api/v1/staff/delivery-zones'],
   ['POST', '/api/v1/payments/wechat'],
   ['POST', '/api/v1/staff/ai/jobs'],
   ['POST', '/api/v1/staff/ai/jobs/any-id/retry'],
@@ -24,6 +28,7 @@ const consumerWrites = [
   ['POST', '/api/v1/ai/picture-books/any-id/pages/any-page/illustrations'],
   ['POST', '/api/v1/ai/animations'],
   ['POST', '/api/v1/ai/animations/any-id/compositions'],
+  ['DELETE', '/api/v1/ai/animations/any-id'],
 ] as const;
 
 function fixture(environment: string) {
