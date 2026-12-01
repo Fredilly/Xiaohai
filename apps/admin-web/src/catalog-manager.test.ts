@@ -4,6 +4,7 @@ import {
   applyCatalogDraftDefaults,
   bookLookupPolicy,
   canSubmitHqStoreCatalogEdit,
+  canSubmitHqProductEdit,
   isPreviewableProductImage,
   isCurrentHqCatalogEditorRead,
   parseYuanToMinor,
@@ -27,6 +28,13 @@ describe('HQ store catalog edit submit gating', () => {
     expect(canSubmitHqStoreCatalogEdit(true, false)).toBe(false);
     expect(canSubmitHqStoreCatalogEdit(false, true)).toBe(false);
     expect(canSubmitHqStoreCatalogEdit(true, true)).toBe(false);
+  });
+});
+
+describe('HQ product create and edit submit gating', () => {
+  it('blocks another submission while the first product write is pending', () => {
+    expect(canSubmitHqProductEdit(false)).toBe(true);
+    expect(canSubmitHqProductEdit(true)).toBe(false);
   });
 });
 
