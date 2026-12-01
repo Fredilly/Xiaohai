@@ -3,6 +3,7 @@ import {
   CatalogManager,
   applyCatalogDraftDefaults,
   bookLookupPolicy,
+  canSubmitHqStoreCatalogEdit,
   isPreviewableProductImage,
   parseYuanToMinor,
 } from './catalog-manager';
@@ -16,6 +17,15 @@ describe('HQ catalog session scope', () => {
     expect(CatalogManager({ token: 'staff-session-b', staffAccountId }).key).toBe(
       `${staffAccountId}:staff-session-b`,
     );
+  });
+});
+
+describe('HQ store catalog edit submit gating', () => {
+  it('blocks duplicate saves during an in-flight preview/update and blocks stale revisions', () => {
+    expect(canSubmitHqStoreCatalogEdit(false, false)).toBe(true);
+    expect(canSubmitHqStoreCatalogEdit(true, false)).toBe(false);
+    expect(canSubmitHqStoreCatalogEdit(false, true)).toBe(false);
+    expect(canSubmitHqStoreCatalogEdit(true, true)).toBe(false);
   });
 });
 

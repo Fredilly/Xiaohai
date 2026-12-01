@@ -33,6 +33,9 @@ export function parseYuanToMinor(value: string): number | null {
   const minor = BigInt(yuan) * 100n + BigInt((fraction + '00').slice(0, 2));
   return minor <= 2147483647n ? Number(minor) : null;
 }
+export function canSubmitHqStoreCatalogEdit(saving: boolean, stale: boolean): boolean {
+  return !saving && !stale;
+}
 export function isPreviewableProductImage(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -541,11 +544,17 @@ function HqStoreCatalogForm({
   });
   const [status, setStatus] = useState('请核对原值和新值');
   const [stale, setStale] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const setText = (key: keyof StoreCatalogEditRequest, value: string) =>
     setDraft((current) => ({ ...current, [key]: value || null }));
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (!canSubmitHqStoreCatalogEdit(savingRef.current, stale)) return;
+    // A ref closes the same-tick double-submit gap before React rerenders.
+    savingRef.current = true;
+    setSaving(true);
     try {
       const impact = await previewHqStoreCatalogEdit(token, storeId, item.skuId, draft);
       if (
@@ -565,6 +574,9 @@ function HqStoreCatalogForm({
       } else {
         setStatus(error instanceof Error ? error.message : '保存失败，请检查网络及权限。');
       }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -575,6 +587,7 @@ function HqStoreCatalogForm({
         商品名称
         <input
           value={draft.productName ?? ''}
+          disabled={saving}
           onChange={(event) => setText('productName', event.target.value)}
         />
       </label>
@@ -584,6 +597,7 @@ function HqStoreCatalogForm({
             书名
             <input
               value={draft.bookTitle ?? ''}
+              disabled={saving}
               onChange={(event) => setText('bookTitle', event.target.value)}
             />
           </label>
@@ -591,6 +605,7 @@ function HqStoreCatalogForm({
             作者
             <input
               value={draft.author ?? ''}
+              disabled={saving}
               onChange={(event) => setText('author', event.target.value)}
             />
           </label>
@@ -598,6 +613,7 @@ function HqStoreCatalogForm({
             出版社
             <input
               value={draft.publisher ?? ''}
+              disabled={saving}
               onChange={(event) => setText('publisher', event.target.value)}
             />
           </label>
@@ -605,6 +621,7 @@ function HqStoreCatalogForm({
             ISBN
             <input
               value={draft.isbn ?? ''}
+              disabled={saving}
               onChange={(event) => setText('isbn', event.target.value)}
             />
           </label>
@@ -617,6 +634,7 @@ function HqStoreCatalogForm({
           min="0"
           max="2147483647"
           value={draft.priceMinor ?? item.priceMinor}
+          disabled={saving}
           onChange={(event) =>
             setDraft((current) => ({ ...current, priceMinor: Number(event.target.value) }))
           }
@@ -626,6 +644,7 @@ function HqStoreCatalogForm({
         本店货架位置
         <input
           value={draft.shelfLocation ?? ''}
+          disabled={saving}
           onChange={(event) => setText('shelfLocation', event.target.value)}
         />
       </label>
@@ -633,19 +652,20 @@ function HqStoreCatalogForm({
         本店备注
         <textarea
           value={draft.storeNote ?? ''}
+          disabled={saving}
           onChange={(event) => setText('storeNote', event.target.value)}
         />
       </label>
       <p role="status">{status}</p>
       {stale && (
-        <button type="button" onClick={onReload}>
+        <button type="button" onClick={onReload} disabled={saving}>
           放弃本次编辑，重新加载最新资料
         </button>
       )}
-      <button type="submit" disabled={stale}>
-        保存正式资料
+      <button type="submit" disabled={!canSubmitHqStoreCatalogEdit(saving, stale)}>
+        {saving ? '核对并保存中…' : '保存正式资料'}
       </button>{' '}
-      <button type="button" onClick={onCancel}>
+      <button type="button" onClick={onCancel} disabled={saving}>
         取消
       </button>
     </form>
