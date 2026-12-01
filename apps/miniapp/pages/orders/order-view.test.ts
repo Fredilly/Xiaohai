@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { filterOrdersByView, orderViewDefinitions, parseOrderView } from './order-view';
 
@@ -47,5 +48,15 @@ describe('order status shortcuts: supported semantics', () => {
   it('does not pretend all completed orders still await a review', () => {
     expect(orderViewDefinitions.review.statuses).toBeNull();
     expect(filterOrdersByView(sample, 'review')).toEqual([]);
+  });
+
+  it('does not label unknown order statuses as refunded in either consumer page', () => {
+    const listTemplate = readFileSync(new URL('./orders.wxml', import.meta.url), 'utf8');
+    const detailTemplate = readFileSync(
+      new URL('../order-detail/order-detail.wxml', import.meta.url),
+      'utf8',
+    );
+    expect(listTemplate).toContain("item.status === 'REFUNDED' ? '已退款' : '状态待确认'");
+    expect(detailTemplate).toContain("order.status === 'REFUNDED' ? '已退款' : '状态待确认'");
   });
 });
