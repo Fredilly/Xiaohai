@@ -1,5 +1,5 @@
 import { StoreProductImageUploader } from './merchant-image-uploader';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   AdminProductCreateInput,
   StoreCatalogEditRequest,
@@ -28,6 +28,10 @@ export function parseStorePriceToMinor(value: string): number | null {
   const [yuan = '', fraction = ''] = value.split('.');
   const minor = BigInt(yuan) * 100n + BigInt((fraction + '00').slice(0, 2));
   return minor <= 2147483647n ? Number(minor) : null;
+}
+
+export function canSubmitStoreCatalogChange(saving: boolean): boolean {
+  return !saving;
 }
 
 type StoreCatalogProps = {
@@ -60,6 +64,8 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
   const [creating, setCreating] = useState(false);
   const [photoItem, setPhotoItem] = useState<StoreCatalogItem | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const draftBusy = useRef(false);
+  const editBusy = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -89,7 +95,7 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
   useEffect(() => {
     if (!editing) return;
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setEditing(null);
+      if (event.key === 'Escape' && !editBusy.current) setEditing(null);
     }
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
@@ -247,7 +253,9 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
               className="catalog-editor-close"
               type="button"
               aria-label="关闭新增商品"
-              onClick={() => setCreating(false)}
+              onClick={() => {
+                if (!draftBusy.current) setCreating(false);
+              }}
             >
               ×
             </button>
@@ -256,6 +264,9 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
               staffAccountId={staffAccountId}
               storeId={storeId}
               onCancel={() => setCreating(false)}
+              onBusyChange={(busy) => {
+                draftBusy.current = busy;
+              }}
               onSaved={() => {
                 setCreating(false);
                 setOffset(0);
@@ -270,7 +281,7 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
           className="catalog-editor-overlay"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setEditing(null);
+            if (event.target === event.currentTarget && !editBusy.current) setEditing(null);
           }}
         >
           <div
@@ -283,7 +294,9 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
               className="catalog-editor-close"
               type="button"
               aria-label="关闭商品编辑"
-              onClick={() => setEditing(null)}
+              onClick={() => {
+                if (!editBusy.current) setEditing(null);
+              }}
             >
               ×
             </button>
@@ -292,7 +305,12 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
               token={token}
               storeId={storeId}
               item={editing}
-              onCancel={() => setEditing(null)}
+              onCancel={() => {
+                if (!editBusy.current) setEditing(null);
+              }}
+              onBusyChange={(busy) => {
+                editBusy.current = busy;
+              }}
               onSaved={() => {
                 setEditing(null);
                 setReloadNonce((value) => value + 1);
@@ -311,12 +329,14 @@ export function StoreCatalogDraftCreateForm({
   storeId,
   onCancel,
   onSaved,
+  onBusyChange,
 }: {
   token: string;
   staffAccountId: string;
   storeId: string;
   onCancel: () => void;
   onSaved: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [kind, setKind] = useState<'BOOK' | 'OTHER'>('BOOK');
   const [name, setName] = useState('');
@@ -330,6 +350,7 @@ export function StoreCatalogDraftCreateForm({
   const [description, setDescription] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [hasPending, setHasPending] = useState(false);
   const [status, setStatus] = useState('仅创建未上架草稿，不自动录入真实库存。');
 
@@ -367,7 +388,7 @@ export function StoreCatalogDraftCreateForm({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (!canSubmitStoreCatalogChange(savingRef.current)) return;
     const priceMinor = parseStorePriceToMinor(priceYuan);
     const productName = kind === 'BOOK' ? bookTitle.trim() : name.trim();
     if (!productName || !skuName.trim() || priceMinor === null) {
@@ -418,6 +439,9 @@ export function StoreCatalogDraftCreateForm({
         availableForSale: false,
       },
     };
+    // Lock synchronously before React can render a disabled submit button.
+    savingRef.current = true;
+    onBusyChange?.(true);
     setSaving(true);
     setStatus('正在创建本店草稿并核对门店关联…');
     let requestKey: string | null = null;
@@ -443,6 +467,8 @@ export function StoreCatalogDraftCreateForm({
         error instanceof Error ? error.message : '创建结果未确认；原请求已保留，请勿重新建档。',
       );
     } finally {
+      savingRef.current = false;
+      onBusyChange?.(false);
       setSaving(false);
     }
   }
@@ -478,6 +504,7 @@ export function StoreCatalogDraftCreateForm({
               required
               maxLength={160}
               value={bookTitle}
+              disabled={saving}
               onChange={(e) => setBookTitle(e.target.value)}
             />
           </label>
@@ -487,6 +514,7 @@ export function StoreCatalogDraftCreateForm({
               required
               maxLength={160}
               value={author}
+              disabled={saving}
               onChange={(e) => setAuthor(e.target.value)}
             />
           </label>
@@ -495,18 +523,30 @@ export function StoreCatalogDraftCreateForm({
             <input
               maxLength={160}
               value={publisher}
+              disabled={saving}
               onChange={(e) => setPublisher(e.target.value)}
             />
           </label>
           <label>
             ISBN（可留空；有值时校验格式和全库去重）
-            <input maxLength={32} value={isbn} onChange={(e) => setIsbn(e.target.value)} />
+            <input
+              maxLength={32}
+              value={isbn}
+              disabled={saving}
+              onChange={(e) => setIsbn(e.target.value)}
+            />
           </label>
         </>
       ) : (
         <label>
           商品名称
-          <input required maxLength={160} value={name} onChange={(e) => setName(e.target.value)} />
+          <input
+            required
+            maxLength={160}
+            value={name}
+            disabled={saving}
+            onChange={(e) => setName(e.target.value)}
+          />
         </label>
       )}
       <label>
@@ -515,12 +555,18 @@ export function StoreCatalogDraftCreateForm({
           required
           maxLength={120}
           value={skuName}
+          disabled={saving}
           onChange={(e) => setSkuName(e.target.value)}
         />
       </label>
       <label>
         SKU 编码（可留空自动生成）
-        <input maxLength={80} value={skuCode} onChange={(e) => setSkuCode(e.target.value)} />
+        <input
+          maxLength={80}
+          value={skuCode}
+          disabled={saving}
+          onChange={(e) => setSkuCode(e.target.value)}
+        />
       </label>
       <label>
         售价（元）
@@ -528,16 +574,26 @@ export function StoreCatalogDraftCreateForm({
           required
           inputMode="decimal"
           value={priceYuan}
+          disabled={saving}
           onChange={(e) => setPriceYuan(e.target.value)}
         />
       </label>
       <label>
         商品简介
-        <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
+        <textarea
+          value={description}
+          disabled={saving}
+          onChange={(e) => setDescription(e.target.value)}
+        />
       </label>
       <label>
         商品封面 HTTPS URL（也可先保存草稿，再用图片管理上传）
-        <input type="url" value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} />
+        <input
+          type="url"
+          value={coverUrl}
+          disabled={saving}
+          onChange={(e) => setCoverUrl(e.target.value)}
+        />
       </label>
       <p className="dashboard-status" role="status">
         {status}
@@ -599,12 +655,14 @@ export function StoreCatalogEditForm({
   item,
   onCancel,
   onSaved,
+  onBusyChange,
 }: {
   token: string;
   storeId: string;
   item: StoreCatalogItem;
   onCancel: () => void;
   onSaved: () => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [draft, setDraft] = useState(() => draftFor(item));
   const [name, setName] = useState(item.productName);
@@ -621,13 +679,14 @@ export function StoreCatalogEditForm({
   const [publicationConfirmed, setPublicationConfirmed] = useState(false);
   const [priceYuan, setPriceYuan] = useState(() => (item.priceMinor / 100).toFixed(2));
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [status, setStatus] = useState(
     '本店独立商品可修改名称和价格；跨店共享商品需先明确跨店编辑规则。',
   );
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (!canSubmitStoreCatalogChange(savingRef.current)) return;
     const priceMinor = parseStorePriceToMinor(priceYuan);
     if (priceMinor === null || !name.trim() || !skuCode.trim() || !skuName.trim()) {
       setStatus('请填写有效的商品名称、SKU 编码、规格及价格（最多两位小数）。');
@@ -674,6 +733,8 @@ export function StoreCatalogEditForm({
       input.author !== undefined ||
       input.publisher !== undefined ||
       input.isbn !== undefined;
+    savingRef.current = true;
+    onBusyChange?.(true);
     setSaving(true);
     setStatus(editsShared ? '正在核对商品对其他门店的影响…' : '正在保存本店资料…');
     try {
@@ -694,6 +755,8 @@ export function StoreCatalogEditForm({
     } catch (error) {
       setStatus(error instanceof Error ? error.message : '保存失败');
     } finally {
+      savingRef.current = false;
+      onBusyChange?.(false);
       setSaving(false);
     }
   }
@@ -707,6 +770,7 @@ export function StoreCatalogEditForm({
       {label}（原值：{original ?? '未填写'}）
       <input
         value={typeof draft[key] === 'string' ? draft[key] : ''}
+        disabled={saving}
         onChange={(event) =>
           setDraft((current) => ({ ...current, [key]: event.target.value || null }))
         }
@@ -876,7 +940,7 @@ export function StoreCatalogEditForm({
         <button type="submit" disabled={saving}>
           {saving ? '核对并保存中…' : '保存商品资料'}
         </button>
-        <button type="button" onClick={onCancel}>
+        <button type="button" onClick={onCancel} disabled={saving}>
           取消
         </button>
       </div>
