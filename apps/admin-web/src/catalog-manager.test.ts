@@ -5,6 +5,7 @@ import {
   bookLookupPolicy,
   canSubmitHqStoreCatalogEdit,
   isPreviewableProductImage,
+  isCurrentHqCatalogEditorRead,
   parseYuanToMinor,
 } from './catalog-manager';
 
@@ -26,6 +27,17 @@ describe('HQ store catalog edit submit gating', () => {
     expect(canSubmitHqStoreCatalogEdit(true, false)).toBe(false);
     expect(canSubmitHqStoreCatalogEdit(false, true)).toBe(false);
     expect(canSubmitHqStoreCatalogEdit(true, true)).toBe(false);
+  });
+});
+
+describe('HQ store catalog latest editor selection', () => {
+  const first = { storeId: 'east', storeVersion: 4, requestVersion: 10 };
+
+  it('accepts only the latest requested SKU in the currently selected store', () => {
+    expect(isCurrentHqCatalogEditorRead(first, first)).toBe(true);
+    expect(isCurrentHqCatalogEditorRead(first, { ...first, requestVersion: 11 })).toBe(false);
+    expect(isCurrentHqCatalogEditorRead(first, { ...first, storeVersion: 5 })).toBe(false);
+    expect(isCurrentHqCatalogEditorRead(first, { ...first, storeId: 'south' })).toBe(false);
   });
 });
 

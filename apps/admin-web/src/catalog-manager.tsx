@@ -36,6 +36,23 @@ export function parseYuanToMinor(value: string): number | null {
 export function canSubmitHqStoreCatalogEdit(saving: boolean, stale: boolean): boolean {
   return !saving && !stale;
 }
+
+type HqCatalogEditorReadIdentity = {
+  storeId: string;
+  storeVersion: number;
+  requestVersion: number;
+};
+
+export function isCurrentHqCatalogEditorRead(
+  requested: HqCatalogEditorReadIdentity,
+  current: HqCatalogEditorReadIdentity,
+): boolean {
+  return (
+    requested.storeId === current.storeId &&
+    requested.storeVersion === current.storeVersion &&
+    requested.requestVersion === current.requestVersion
+  );
+}
 export function isPreviewableProductImage(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -334,8 +351,14 @@ function HqStoreCatalogSession({ token }: { token: string }) {
   const [status, setStatus] = useState('加载总部可管理门店…');
   const [reloadNonce, setReloadNonce] = useState(0);
   const storeReadVersion = useRef(0);
+  const editorRequestVersion = useRef(0);
   const selectedStore = useRef(storeId);
   selectedStore.current = storeId;
+
+  function closeEditor() {
+    editorRequestVersion.current++;
+    setEditing(null);
+  }
 
   useEffect(() => {
     let active = true;
@@ -356,7 +379,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
   useEffect(() => {
     if (!editing) return;
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setEditing(null);
+      if (event.key === 'Escape') closeEditor();
     }
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
@@ -388,10 +411,20 @@ function HqStoreCatalogSession({ token }: { token: string }) {
   async function openLatest(item: StoreCatalogItem) {
     const openingStore = storeId;
     const version = storeReadVersion.current;
+    const editorRequest = ++editorRequestVersion.current;
+    const isCurrent = () =>
+      isCurrentHqCatalogEditorRead(
+        { storeId: openingStore, storeVersion: version, requestVersion: editorRequest },
+        {
+          storeId: selectedStore.current,
+          storeVersion: storeReadVersion.current,
+          requestVersion: editorRequestVersion.current,
+        },
+      );
     setStatus('正在读取商品最新版本…');
     try {
       const result = await listHqStoreCatalog(token, openingStore);
-      if (version !== storeReadVersion.current || selectedStore.current !== openingStore) return;
+      if (!isCurrent()) return;
       const current = result.items.find((candidate) => candidate.skuId === item.skuId);
       if (!current) {
         setStatus('商品已不在当前门店列表中，请重新加载。');
@@ -401,7 +434,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
       setEditing(current);
       setStatus('已读取商品最新版本，可开始编辑。');
     } catch (error) {
-      if (version !== storeReadVersion.current || selectedStore.current !== openingStore) return;
+      if (!isCurrent()) return;
       setStatus(error instanceof Error ? error.message : '读取最新资料失败');
     }
   }
@@ -420,7 +453,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
             storeReadVersion.current++;
             selectedStore.current = event.target.value;
             setStoreId(event.target.value);
-            setEditing(null);
+            closeEditor();
             setItems([]);
           }}
         >
@@ -472,7 +505,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
           className="catalog-editor-overlay"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setEditing(null);
+            if (event.target === event.currentTarget) closeEditor();
           }}
         >
           <div
@@ -485,7 +518,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
               className="catalog-editor-close"
               type="button"
               aria-label="关闭总部商品编辑"
-              onClick={() => setEditing(null)}
+              onClick={closeEditor}
             >
               ×
             </button>
@@ -494,13 +527,13 @@ function HqStoreCatalogSession({ token }: { token: string }) {
               token={token}
               storeId={storeId}
               item={editing}
-              onCancel={() => setEditing(null)}
+              onCancel={closeEditor}
               onReload={() => {
-                setEditing(null);
+                closeEditor();
                 setReloadNonce((value) => value + 1);
               }}
               onSaved={() => {
-                setEditing(null);
+                closeEditor();
                 setReloadNonce((value) => value + 1);
               }}
             />
