@@ -7,6 +7,7 @@ import {
   persistCancellationKey,
 } from '../../services/rental-retry';
 import { detailAccessMessage } from '../../utils/detail-read-error';
+import { isPublicTransactionEnabled } from '../../config';
 const label: Record<string, string> = {
   RESERVED: '已预约',
   BORROWED: '借阅中',
@@ -22,6 +23,7 @@ Page({
     id: '',
     loading: false,
     busy: false,
+    transactionsEnabled: isPublicTransactionEnabled(),
     error: '',
     accessMessage: '',
     needsLogin: false,
@@ -109,7 +111,8 @@ Page({
     }
   },
   async cancel() {
-    if (this.data.busy || this.data.rental?.status !== 'RESERVED') return;
+    if (!isPublicTransactionEnabled() || this.data.busy || this.data.rental?.status !== 'RESERVED')
+      return;
     const session = consumerToken();
     const userId = storedConsumerId();
     const rentalId = this.data.id;

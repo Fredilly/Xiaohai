@@ -25,7 +25,7 @@
     </view>
 
     <button
-      wx:if="{{rental.status === 'RESERVED'}}"
+      wx:if="{{transactionsEnabled && rental.status === 'RESERVED'}}"
       class="primary-btn"
       loading="{{busy}}"
       disabled="{{busy}}"
