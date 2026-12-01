@@ -123,6 +123,7 @@ Page({
 
   async cancel() {
     if (
+      !isPublicTransactionEnabled() ||
       this.wasHidden ||
       this.pageClosed ||
       this.cancelling ||

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -6,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getFulfillment: vi.fn(),
   payOrder: vi.fn(),
   token: vi.fn(),
+  transactionsEnabled: true,
 }));
 vi.mock('../../services/commerce', () => ({
   getOrder: mocks.getOrder,
@@ -14,7 +16,7 @@ vi.mock('../../services/commerce', () => ({
 vi.mock('../../services/fulfillment', () => ({ getFulfillment: mocks.getFulfillment }));
 vi.mock('../../services/payments', () => ({ payOrder: mocks.payOrder }));
 vi.mock('../../services/consumer-session', () => ({ consumerToken: mocks.token }));
-vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => mocks.transactionsEnabled }));
 
 type DetailPage = {
   readSequence: number;
@@ -65,12 +67,23 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.transactionsEnabled = true;
   mocks.token.mockReturnValue('account-a');
   mocks.getOrder.mockResolvedValue({ id: 'order-a', status: 'CANCELLED' });
   mocks.getFulfillment.mockResolvedValue(null);
 });
 
 describe('consumer order detail transitions', () => {
+  it('never exposes or sends an order-cancellation write in the frozen public release', async () => {
+    const wxml = readFileSync(new URL('./order-detail.wxml', import.meta.url), 'utf8');
+    const cancelButton = wxml.match(/<button wx:if="[^"]+" bindtap="cancel"/u)?.[0];
+    expect(cancelButton).toContain('transactionsEnabled && order.status');
+    mocks.transactionsEnabled = false;
+    const detail = page();
+    await detail.cancel();
+    expect(mocks.cancelOrder).not.toHaveBeenCalled();
+    expect(detail.data.order?.status).toBe('UNPAID');
+  });
   it('never displays an order response received after logout or account change', async () => {
     let resolve: (value: unknown) => void = () => {};
     mocks.getOrder.mockImplementationOnce(
