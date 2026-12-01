@@ -15,12 +15,13 @@ type DisplayProduct = PresentedProduct & {
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function detailGallery(product: Product, displayedCoverUrl: string): DisplayProduct['gallery'] {
+function detailGallery(product: PresentedProduct): DisplayProduct['gallery'] {
   // The main cover may come from the first gallery image when coverUrl is absent.
-  const seen = new Set<string>(displayedCoverUrl ? [displayedCoverUrl] : []);
+  // The presentation layer has already normalized and validated all URLs.
+  const seen = new Set<string>(product.displayCoverUrl ? [product.displayCoverUrl] : []);
   const gallery: DisplayProduct['gallery'] = [];
-  for (const url of product.mediaUrls ?? []) {
-    if (typeof url !== 'string' || !url.startsWith('https://') || seen.has(url)) continue;
+  for (const url of product.galleryUrls) {
+    if (seen.has(url)) continue;
     seen.add(url);
     gallery.push({ key: gallery.length, url });
     if (gallery.length === 12) break;
@@ -174,7 +175,7 @@ Page({
       this.setData({
         product: {
           ...presented,
-          gallery: detailGallery(product, presented.displayCoverUrl),
+          gallery: detailGallery(presented),
         },
         storeInventoryMessage,
         loading: false,

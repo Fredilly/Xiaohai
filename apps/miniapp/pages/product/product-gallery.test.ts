@@ -169,6 +169,33 @@ describe('product detail media gallery (#208)', () => {
     ]);
   });
 
+  it('never exposes invalid or signed historical media URLs in the detail gallery', async () => {
+    mocks.getProduct.mockResolvedValueOnce({
+      id: 'product-with-unusable-media',
+      name: '商品相册校验',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      coverUrl: null,
+      mediaUrls: [
+        'https://localhost/private.jpg',
+        'https://cdn.example.com/image.jpg?token=private',
+        'http://cdn.example.com/old.jpg',
+        ' https://cdn.example.com/valid.jpg ',
+        'https://cdn.example.com/detail.jpg',
+      ],
+      skus: [],
+    });
+    const page = makePage();
+    page.data.id = 'product-with-unusable-media';
+    await page.load.call(page, 'product-with-unusable-media');
+    expect(page.data.product?.displayCoverUrl).toBe('https://cdn.example.com/valid.jpg');
+    expect(page.data.product?.gallery).toEqual([
+      { key: 0, url: 'https://cdn.example.com/detail.jpg' },
+    ]);
+  });
+
   it('uses the next gallery image if the real main cover fails, without cycling failed URLs', async () => {
     mocks.getProduct.mockResolvedValueOnce({
       id: 'product-with-fallback',
