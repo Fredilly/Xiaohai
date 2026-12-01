@@ -32,6 +32,31 @@ describe('release commission withdrawal visibility', () => {
     expect(template).toContain('提现记录');
   });
 
+  it('labels each documented ledger and withdrawal status without treating unknown states as paid or cancelled', () => {
+    const template = readFileSync(new URL('./commission.wxml', import.meta.url), 'utf8');
+    const ledger = template.match(/item\.eventType[^<]+/)?.[0] ?? '';
+    const withdrawals = template.match(/item\.status[^<]+/)?.[0] ?? '';
+    for (const eventType of [
+      'FROZEN',
+      'SETTLED',
+      'REVERSED',
+      'WITHDRAWAL_HELD',
+      'WITHDRAWAL_RELEASED',
+      'WITHDRAWAL_APPROVED',
+      'WITHDRAWAL_PAID',
+    ]) {
+      expect(ledger).toContain(`item.eventType === '${eventType}'`);
+    }
+    for (const status of ['REQUESTED', 'APPROVED', 'PAID', 'REJECTED', 'CANCELLED']) {
+      expect(withdrawals).toContain(`item.status === '${status}'`);
+    }
+    expect(ledger).toContain(": '状态待确认'");
+    expect(withdrawals).toContain(": '状态待确认'");
+    expect(ledger).toContain("'提现金额冻结'");
+    expect(ledger).toContain("'提现冻结解除'");
+    expect(ledger).toContain("'提现已批准'");
+  });
+
   it('refuses a direct submit event before a withdrawal request', async () => {
     const page = {
       ...registered,
