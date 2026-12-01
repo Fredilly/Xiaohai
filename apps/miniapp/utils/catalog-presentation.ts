@@ -10,7 +10,7 @@ export type DisplayProduct = Product & {
 };
 
 /** Keep invalid or private historical image sources out of WeChat image widgets. */
-function publicCatalogImageUrl(candidate: string | null | undefined): string {
+export function publicCatalogImageUrl(candidate: string | null | undefined): string {
   const value = candidate?.trim() ?? '';
   if (!value || value.length > 2048) return '';
   // Do not depend on the URL global in the Mini Program runtime. The API also
@@ -38,7 +38,9 @@ export function presentCatalogProduct(product: Product): DisplayProduct {
   // Prefer real merchant media over title-based fallback art. No separate
   // coverUrl is required when the product already has approved gallery media.
   const merchantCoverUrl = publicCatalogImageUrl(product.coverUrl);
-  const mediaUrls = [...new Set((product.mediaUrls ?? []).map(publicCatalogImageUrl).filter(Boolean))];
+  const mediaUrls = [
+    ...new Set((product.mediaUrls ?? []).map(publicCatalogImageUrl).filter(Boolean)),
+  ];
   const displayCoverUrl =
     merchantCoverUrl ||
     mediaUrls[0] ||
