@@ -44,6 +44,7 @@ type PageConfig = {
   onShow(): void;
   onHide(): void;
   onUnload(): void;
+  coverError(event: WechatMiniprogram.TouchEvent): void;
   galleryError(event: WechatMiniprogram.TouchEvent): void;
   add(event: WechatMiniprogram.TouchEvent): Promise<void>;
   openCart(): void;
@@ -77,6 +78,8 @@ function makePage() {
       for (const [field, value] of Object.entries(changes)) {
         if (field === 'product.gallery') {
           if (instance.data.product) instance.data.product.gallery = value as Detail['gallery'];
+        } else if (field === 'product.displayCoverUrl') {
+          if (instance.data.product) instance.data.product.displayCoverUrl = String(value);
         } else {
           instance.data[field] = value;
         }
@@ -164,6 +167,46 @@ describe('product detail media gallery (#208)', () => {
     expect(page.data.product?.gallery).toEqual([
       { key: 0, url: 'https://bos.example.com/detail.jpg' },
     ]);
+  });
+
+  it('uses the next gallery image if the real main cover fails, without cycling failed URLs', async () => {
+    mocks.getProduct.mockResolvedValueOnce({
+      id: 'product-with-fallback',
+      name: '有备用图片的商品',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      coverUrl: 'https://cdn.example.com/broken.jpg',
+      mediaUrls: [
+        'https://cdn.example.com/backup-one.jpg',
+        'https://cdn.example.com/backup-two.jpg',
+      ],
+      skus: [],
+    });
+    const page = makePage();
+    page.data.id = 'product-with-fallback';
+    await page.load.call(page, 'product-with-fallback');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/broken.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('https://cdn.example.com/backup-one.jpg');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/backup-one.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('https://cdn.example.com/backup-two.jpg');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/backup-two.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/broken.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('');
   });
 
   it('keeps the originating store in the cart link after a store-scoped product read', async () => {

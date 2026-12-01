@@ -39,6 +39,41 @@ describe('shop cover error fallback', () => {
     expect(products[0]?.displayCoverUrl).toBe(failedUrl);
   });
 
+  it('tries remaining real gallery pictures in order without retrying a failed cover', () => {
+    const rows = [
+      {
+        ...products[0]!,
+        galleryUrls: [
+          failedUrl,
+          'https://cdn.example.com/valid-two.jpg',
+          'https://cdn.example.com/valid-three.jpg',
+        ],
+      },
+    ];
+    const first = clearFailedShopCover(rows, 0, 'book-one', failedUrl);
+    expect(first[0]?.displayCoverUrl).toBe('https://cdn.example.com/valid-two.jpg');
+    expect(first[0]?.galleryUrls).toEqual([
+      'https://cdn.example.com/valid-two.jpg',
+      'https://cdn.example.com/valid-three.jpg',
+    ]);
+    const second = clearFailedShopCover(
+      first,
+      0,
+      'book-one',
+      'https://cdn.example.com/valid-two.jpg',
+    );
+    expect(second[0]?.displayCoverUrl).toBe('https://cdn.example.com/valid-three.jpg');
+    const exhausted = clearFailedShopCover(
+      second,
+      0,
+      'book-one',
+      'https://cdn.example.com/valid-three.jpg',
+    );
+    expect(exhausted[0]?.displayCoverUrl).toBe('');
+    expect(exhausted[0]?.galleryUrls).toEqual([]);
+    expect(rows[0]?.displayCoverUrl).toBe(failedUrl);
+  });
+
   it('ignores stale errors after search results reorder or replace a cover', () => {
     expect(clearFailedShopCover(products, 0, 'book-two', failedUrl)).toBe(products);
     expect(clearFailedShopCover(products, 0, 'book-one', 'https://cdn.example.com/old.jpg')).toBe(

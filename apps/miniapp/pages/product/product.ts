@@ -260,7 +260,23 @@ Page({
     // A previous image may fail after a new product/cover has already loaded.
     if (!product || product.id !== id || !failedUrl || product.displayCoverUrl !== failedUrl)
       return;
-    this.setData({ 'product.displayCoverUrl': '' });
+    // If the main image fails in WeChat, use the remaining merchant gallery
+    // pictures before showing an empty cover. Remove each attempted picture
+    // from the gallery so repeated load failures cannot cycle forever.
+    const fallbackIndex = product.gallery.findIndex(
+      (image) => image.url && image.url !== failedUrl,
+    );
+    if (fallbackIndex === -1) {
+      this.setData({ 'product.displayCoverUrl': '' });
+      return;
+    }
+    const fallback = product.gallery[fallbackIndex]!.url;
+    this.setData({
+      'product.displayCoverUrl': fallback,
+      'product.gallery': product.gallery.map((image, index) =>
+        index === fallbackIndex ? { ...image, url: '' } : image,
+      ),
+    });
   },
   galleryError(event: WechatMiniprogram.TouchEvent) {
     if (this.wasHidden || this.pageClosed) return;
