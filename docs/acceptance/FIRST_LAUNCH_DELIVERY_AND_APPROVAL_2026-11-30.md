@@ -4,6 +4,8 @@
 
 ## 2026-12-01 增量交付与现场回执（替代下文过时的运行版本描述）
 
+**后续本机代码验收增量（2026-12-01）：** 原集成分支已继续推进到 [`468937d5`](https://github.com/Fredilly/Xiaohai/commit/468937d5e83fd0e679d80f50caa40c2aaec6e185)。商品/库存只读链路新增门店普通商品精确库存和独立参考价查询，小程序门店详情及商品详情接入，保留图书查询和食品批次禁售；旧找书接口封面地址按既有商城安全规则脱敏。**48/48 项**接口/契约/小程序定向测试通过（其中含 2 项离线 SQL 约束测试及 1 项旧找书图片隐私测试）；Contracts/API/Miniapp TypeScript 和变更文件 ESLint PASS。该增量**仅为代码与离线验收**，未进行 PostgreSQL 集成或真实门店 UAT，也不是已发布的 Staging/微信版本。
+
 | 核验对象 | 当前可核验结果 | 状态 |
 | --- | --- | --- |
 | 原集成分支 `codex/local-release-integration` | 当前代码 HEAD [`40017ac0`](https://github.com/Fredilly/Xiaohai/commit/40017ac0fb917121da433930384dfceaf5537a5d)，商品防重修复截至 [`95399013`](https://github.com/Fredilly/Xiaohai/commit/95399013db3f58121aa13b4272eb149d207c4ea7)；未创建 PR、未合并或覆盖 `main`。这**不是**已部署的 f52 构建。 | **代码已保存** |

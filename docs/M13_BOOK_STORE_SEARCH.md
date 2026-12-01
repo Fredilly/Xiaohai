@@ -53,6 +53,14 @@ Response rows contain catalog identity, SKU/price, store summary, current stock 
 
 Only rows from active products, active SKUs, active stores, active regions and active franchisees (when present) are public.
 
+### `GET /api/v1/inventory/products` — public non-book, store-scoped lookup
+
+This separate **read-only** endpoint covers ordinary merchandise without changing the existing book/rental response. `storeId` (UUID) is required; `skuId` (UUID), `q` (product name / SKU name / code, max 120 chars) and `limit` (1..100, default 30) are optional. Invalid scope and unknown query fields return 400.
+
+Rows expose only active non-book products/SKUs in an active store hierarchy, with positive derived stock and a **non-null price from that exact store's** `store_catalog_metadata`. The SKU's shared reference price is never substituted for a missing store price. Responses contain only store/product/SKU IDs, public name/cover, local reference price, available quantity and sale availability; private image URLs are redacted. Food-batch-backed SKUs remain visible for stock lookup, with sale availability disabled across stores until separately enabled. No inventory or order write occurs.
+
+The Mini Program store detail offers an independent merchandise panel and a direct product link preserving the exact store/SKU scope. Both book and merchandise panels reject out-of-store responses and ignore requests completed after the page is hidden/unloaded. The first public launch still disables purchase, payment and food checkout.
+
 ## Mini Program
 
 - Add a dedicated `找书` page reachable from `胖竹全球`.
@@ -80,6 +88,8 @@ M14 owns inventory mutations, immutable movement writing, idempotency, concurren
 - Limit is bounded and enforced in SQL.
 - Database constraints reject negative stock counters and invalid reservation totals/version.
 - Mini Program service tests cover encoded query parameters and non-2xx error handling.
+- Non-book tests cover mandatory store scope, local-price SQL joins, inactive-entity filtering, cross-store response rejection, batch-backed sale freeze, stale-page results and detail navigation; the generated SQL is tested offline without accessing a database.
+- Book and non-book inventory search share the public media URL policy: credential-bearing, signed or internal image URLs never appear in public responses.
 
 ## Manual acceptance
 
