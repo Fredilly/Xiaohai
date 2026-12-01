@@ -238,7 +238,9 @@ export class InventorySearchService {
           product: {
             id: row.productId,
             name: row.productName,
-            coverUrl: row.coverUrl,
+            // Match the public catalog media policy: never expose signed,
+            // local, credential-bearing or otherwise private source URLs.
+            coverUrl: row.coverUrl && isPublicProductImageUrl(row.coverUrl) ? row.coverUrl : null,
           },
           sku: {
             id: row.skuId,
