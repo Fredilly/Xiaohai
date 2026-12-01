@@ -6,11 +6,13 @@
 
 | 核验对象 | 当前可核验结果 | 状态 |
 | --- | --- | --- |
-| 原集成分支 `codex/local-release-integration` | HEAD [`95399013`](https://github.com/Fredilly/Xiaohai/commit/95399013db3f58121aa13b4272eb149d207c4ea7)；未创建 PR、未合并或覆盖 `main`。这**不是**已部署的 f52 构建。 | **代码已保存** |
+| 原集成分支 `codex/local-release-integration` | 当前代码 HEAD [`40017ac0`](https://github.com/Fredilly/Xiaohai/commit/40017ac0fb917121da433930384dfceaf5537a5d)，商品防重修复截至 [`95399013`](https://github.com/Fredilly/Xiaohai/commit/95399013db3f58121aa13b4272eb149d207c4ea7)；未创建 PR、未合并或覆盖 `main`。这**不是**已部署的 f52 构建。 | **代码已保存** |
+| `main` 对照基线 | `f52b306bb74bd7b91f38eb08b6cdc613bb2d518b`（本次只读源码比较）；下文 11 月 30 日的 `c4a` 基线为历史快照，不能当作当前 `main`。 | **版本核对 PASS** |
 | 总部商品主档创建/编辑 | [`95399013`](https://github.com/Fredilly/Xiaohai/commit/95399013db3f58121aa13b4272eb149d207c4ea7)：保存中同步防重复提交、冻结表单与关闭动作。 | **代码验收 PASS** |
 | 总部门店商品资料与独立售价 | [`ad6f31aa`](https://github.com/Fredilly/Xiaohai/commit/ad6f31aa79b12ff6b531842ceded72bd28f81d9d)、[`1ab9668c`](https://github.com/Fredilly/Xiaohai/commit/1ab9668c0a90b13bdff953388e86feb8ca425077)：防重复保存，连续选择不同 SKU 时旧查询不覆盖新编辑对象。 | **代码验收 PASS** |
 | 门店商品资料与草稿创建 | [`9e948e0e`](https://github.com/Fredilly/Xiaohai/commit/9e948e0e6a3a55a8eb670da9052fde0c2491fd9f)：保存中锁定表单/关闭操作并同步阻止二次提交，沿用现有草稿幂等键。 | **代码验收 PASS** |
 | 本次受影响两端完整单测 | HQ：29 文件 **108/108 PASS**；Store：31 文件 **107/107 PASS**；最新整合源码的两端 TypeScript/Vite 生产构建 PASS。既有正式版禁写用例包含在两端套件内。 | **代码/构建 PASS** |
+| 首发生产禁写回归 | [`40017ac0`](https://github.com/Fredilly/Xiaohai/commit/40017ac0fb917121da433930384dfceaf5537a5d)：HQ/Store 未显式指定 `VITE_PUBLIC_LAUNCH_READ_ONLY=false` 时默认关闭交易/金融入口；API 重新覆盖对账生成、配送区域变更、佣金提现和 AI 的后续写入路径，取消租借/提现仍严格禁写。聚焦单测 API **49**、HQ **5**、Store **5**，共 **59/59 PASS**；三端 TypeScript 与七个受影响文件 ESLint PASS。 | **代码级禁写 PASS；现场仍未验收** |
 | Staging 数据库 | [#245 V5 最终回执](https://github.com/Fredilly/Xiaohai/issues/245#issuecomment-7304250382) 记载当前 journal **43**，V5 操作前后 DML 基准计数不变，未执行新迁移；这取代下文 11 月 30 日的“journal 40”旧状态。 | **按操作员回执 PASS；本轮未独立连接核验** |
 | Staging 实际四端 | 同一回执记载 V5 的 f52 API/Worker 定点更新与健康检查通过，但 Web 切换前因脚本变量初始化失败，已按批准完整回退：**API/Worker=c4a，Store/HQ=4fa**，健康/就绪 200/200，锁与临时凭证清理完成。| **f52 四端上线 FAIL / 安全回退 PASS** |
 | 独占窗口与操作授权 | [#245 V5 授权](https://github.com/Fredilly/Xiaohai/issues/245#issuecomment-7304101144) 一次额度已由上述执行消耗，不能重用。没有在本次代码工作中获取新的 Staging 操作授权。 | **无可复用执行额度** |
