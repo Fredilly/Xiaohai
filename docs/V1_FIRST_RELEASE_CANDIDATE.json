@@ -7,7 +7,7 @@
   },
   "implementation": {
     "branch": "codex/local-release-integration",
-    "commit": "758d02ca",
+    "commit": "5d701af3",
     "preservedCoreCommit": "cd19b9ab81b9e451908713ad08c3095ea4efd2c6"
   },
   "requiredSecurityCommits": [
@@ -32,7 +32,15 @@
     "9775d57c",
     "f20f7f3a",
     "0ce043df",
-    "31233fd9"
+    "31233fd9",
+    "011f2ba8",
+    "ad6f31aa",
+    "9e948e0e",
+    "95399013",
+    "40017ac0",
+    "47ef7f0f",
+    "3fe10513",
+    "468937d5"
   ],
   "migration": {
     "sourceEvidence": "packages/db/migrations/0043_store_sku_independent_prices.sql",
