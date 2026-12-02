@@ -1,6 +1,6 @@
-import type { PublicInventoryItem } from '@xiaohai/contracts/inventory';
+import type { PublicInventoryItem, PublicStoreProductItem } from '@xiaohai/contracts/inventory';
 import type { PublicStore } from '@xiaohai/contracts/stores';
-import { searchInventory } from '../../services/inventory';
+import { searchInventory, searchStoreProducts } from '../../services/inventory';
 import { getStore } from '../../services/stores';
 import { detailAccessMessage } from '../../utils/detail-read-error';
 import { isPublicTransactionEnabled } from '../../config';
@@ -38,9 +38,46 @@ function presentStoreBooks(items: PublicInventoryItem[], storeId: string): Store
     }));
 }
 
+type StoreMerchandiseView = {
+  key: string;
+  productId: string;
+  name: string;
+  skuName: string;
+  available: number;
+  priceText: string;
+  sellAvailable: boolean;
+};
+
+function presentStoreMerchandise(
+  items: PublicStoreProductItem[],
+  storeId: string,
+): StoreMerchandiseView[] {
+  if (items.some((item) => item.storeId !== storeId)) {
+    throw new Error('STORE_MERCHANDISE_CONTEXT_MISMATCH');
+  }
+  return items
+    .filter(
+      (item) =>
+        Number.isSafeInteger(item.stock.available) &&
+        item.stock.available > 0 &&
+        Number.isSafeInteger(item.sku.priceMinor) &&
+        item.sku.priceMinor >= 0,
+    )
+    .map((item) => ({
+      key: item.sku.id,
+      productId: item.product.id,
+      name: item.product.name,
+      skuName: item.sku.name,
+      available: item.stock.available,
+      priceText: `¥${(item.sku.priceMinor / 100).toFixed(2)}`,
+      sellAvailable: item.sellAvailable,
+    }));
+}
+
 Page({
   readSequence: 0,
   inventorySequence: 0,
+  merchandiseSequence: 0,
   wasHidden: false,
   pageClosed: false,
   data: {
@@ -54,6 +91,9 @@ Page({
     inventoryLoading: false,
     inventoryError: false,
     inventoryItems: [] as StoreBookView[],
+    merchandiseLoading: false,
+    merchandiseError: false,
+    merchandiseItems: [] as StoreMerchandiseView[],
     markers: [] as Array<{
       id: number;
       latitude: number;
@@ -75,7 +115,13 @@ Page({
     this.wasHidden = true;
     this.readSequence++;
     this.inventorySequence++;
-    this.setData({ inventoryItems: [], inventoryLoading: false });
+    this.merchandiseSequence++;
+    this.setData({
+      inventoryItems: [],
+      inventoryLoading: false,
+      merchandiseItems: [],
+      merchandiseLoading: false,
+    });
   },
 
   onShow() {
@@ -88,13 +134,21 @@ Page({
     this.pageClosed = true;
     this.readSequence++;
     this.inventorySequence++;
-    this.setData({ store: null, inventoryItems: [], inventoryLoading: false });
+    this.merchandiseSequence++;
+    this.setData({
+      store: null,
+      inventoryItems: [],
+      inventoryLoading: false,
+      merchandiseItems: [],
+      merchandiseLoading: false,
+    });
   },
 
   async loadStore(id: string) {
     if (this.wasHidden || this.pageClosed || this.data.id !== id) return;
     const sequence = ++this.readSequence;
     this.inventorySequence++;
+    this.merchandiseSequence++;
     this.setData({
       loading: true,
       error: false,
@@ -102,6 +156,9 @@ Page({
       inventoryItems: [],
       inventoryLoading: false,
       inventoryError: false,
+      merchandiseItems: [],
+      merchandiseLoading: false,
+      merchandiseError: false,
     });
     try {
       const store = await getStore(id);
@@ -130,6 +187,7 @@ Page({
       });
       void wx.setNavigationBarTitle({ title: store.name });
       void this.loadInventory(id);
+      void this.loadMerchandise(id);
     } catch (error) {
       if (
         sequence !== this.readSequence ||
@@ -154,8 +212,62 @@ Page({
   },
 
   searchStoreBooks() {
-    if (!this.data.loading && this.data.store?.id === this.data.id)
+    if (!this.data.loading && this.data.store?.id === this.data.id) {
       void this.loadInventory(this.data.id);
+      void this.loadMerchandise(this.data.id);
+    }
+  },
+
+  async loadMerchandise(id: string) {
+    if (this.wasHidden || this.pageClosed || this.data.store?.id !== id || this.data.id !== id)
+      return;
+    const sequence = ++this.merchandiseSequence;
+    const query = this.data.inventoryQuery.trim();
+    this.setData({ merchandiseLoading: true, merchandiseError: false, merchandiseItems: [] });
+    try {
+      const items = await searchStoreProducts({ storeId: id, q: query || undefined, limit: 30 });
+      if (
+        sequence !== this.merchandiseSequence ||
+        this.wasHidden ||
+        this.pageClosed ||
+        this.data.id !== id
+      )
+        return;
+      this.setData({ merchandiseItems: presentStoreMerchandise(items, id) });
+    } catch {
+      if (
+        sequence !== this.merchandiseSequence ||
+        this.wasHidden ||
+        this.pageClosed ||
+        this.data.id !== id
+      )
+        return;
+      this.setData({ merchandiseItems: [], merchandiseError: true });
+    } finally {
+      if (
+        sequence === this.merchandiseSequence &&
+        !this.wasHidden &&
+        !this.pageClosed &&
+        this.data.id === id
+      )
+        this.setData({ merchandiseLoading: false });
+    }
+  },
+
+  openMerchandiseProduct(event: WechatMiniprogram.TouchEvent) {
+    const skuId = String(event.currentTarget.dataset.id ?? '');
+    const item = this.data.merchandiseItems.find((row) => row.key === skuId);
+    if (
+      !item ||
+      this.wasHidden ||
+      this.pageClosed ||
+      this.data.merchandiseLoading ||
+      this.data.store?.id !== this.data.id
+    )
+      return;
+    void wx.navigateTo({
+      url: `/pages/product/product?id=${encodeURIComponent(item.productId)}&storeId=${encodeURIComponent(this.data.id)}&skuId=${encodeURIComponent(skuId)}`,
+    });
   },
 
   async loadInventory(id: string) {

@@ -3,7 +3,10 @@ import {
   CatalogManager,
   applyCatalogDraftDefaults,
   bookLookupPolicy,
+  canSubmitHqStoreCatalogEdit,
+  canSubmitHqProductEdit,
   isPreviewableProductImage,
+  isCurrentHqCatalogEditorRead,
   parseYuanToMinor,
 } from './catalog-manager';
 
@@ -16,6 +19,33 @@ describe('HQ catalog session scope', () => {
     expect(CatalogManager({ token: 'staff-session-b', staffAccountId }).key).toBe(
       `${staffAccountId}:staff-session-b`,
     );
+  });
+});
+
+describe('HQ store catalog edit submit gating', () => {
+  it('blocks duplicate saves during an in-flight preview/update and blocks stale revisions', () => {
+    expect(canSubmitHqStoreCatalogEdit(false, false)).toBe(true);
+    expect(canSubmitHqStoreCatalogEdit(true, false)).toBe(false);
+    expect(canSubmitHqStoreCatalogEdit(false, true)).toBe(false);
+    expect(canSubmitHqStoreCatalogEdit(true, true)).toBe(false);
+  });
+});
+
+describe('HQ product create and edit submit gating', () => {
+  it('blocks another submission while the first product write is pending', () => {
+    expect(canSubmitHqProductEdit(false)).toBe(true);
+    expect(canSubmitHqProductEdit(true)).toBe(false);
+  });
+});
+
+describe('HQ store catalog latest editor selection', () => {
+  const first = { storeId: 'east', storeVersion: 4, requestVersion: 10 };
+
+  it('accepts only the latest requested SKU in the currently selected store', () => {
+    expect(isCurrentHqCatalogEditorRead(first, first)).toBe(true);
+    expect(isCurrentHqCatalogEditorRead(first, { ...first, requestVersion: 11 })).toBe(false);
+    expect(isCurrentHqCatalogEditorRead(first, { ...first, storeVersion: 5 })).toBe(false);
+    expect(isCurrentHqCatalogEditorRead(first, { ...first, storeId: 'south' })).toBe(false);
   });
 });
 

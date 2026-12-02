@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumerToken, storedConsumerId } from '../../services/consumer-session';
 import { cancelRental, getRental, randomId } from '../../services/rental';
 import { pendingCancellationKey } from '../../services/rental-retry';
+
+const launch = vi.hoisted(() => ({ transactionsEnabled: true }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => launch.transactionsEnabled }));
 
 vi.mock('../../services/consumer-session', () => ({
   consumerToken: vi.fn(),
@@ -59,6 +63,7 @@ beforeAll(async () => {
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.resetAllMocks();
+  launch.transactionsEnabled = true;
   storage = new Map();
   vi.mocked(consumerToken).mockReturnValue('account-a');
   vi.mocked(storedConsumerId).mockReturnValue(consumer);
@@ -88,6 +93,17 @@ function page(): RentalDetailPage {
 }
 
 describe('rental detail identity and cancellation retry', () => {
+  it('keeps rental history readable without allowing cancellation in public read-only mode', async () => {
+    const template = readFileSync(new URL('./rental-detail.wxml', import.meta.url), 'utf8');
+    expect(template).toContain('transactionsEnabled && rental.status');
+    const p = page();
+    await p.load();
+    expect(p.data.rental?.status).toBe('RESERVED');
+    launch.transactionsEnabled = false;
+    await p.cancel();
+    expect(cancelRental).not.toHaveBeenCalled();
+    expect(pendingCancellationKey(consumer, rentalId)).toBeNull();
+  });
   it('does not fetch rental details without a consumer session', async () => {
     vi.mocked(consumerToken).mockReturnValue('');
     vi.mocked(storedConsumerId).mockReturnValue('');

@@ -8,6 +8,8 @@ import {
   openingStockCandidatesQuerySchema,
   openingStockRegistrationRequestSchema,
   publicInventoryQuerySchema,
+  publicStoreProductQuerySchema,
+  publicStoreProductResponseSchema,
 } from './inventory.js';
 
 describe('M13 inventory contracts', () => {
@@ -56,6 +58,51 @@ describe('M13 inventory contracts', () => {
   it('rejects unknown availability modes and unknown query keys', () => {
     expect(publicInventoryQuerySchema.safeParse({ availability: 'PICKUP' }).success).toBe(false);
     expect(publicInventoryQuerySchema.safeParse({ unknown: 'value' }).success).toBe(false);
+  });
+});
+
+describe('public per-store merchandise inventory contracts', () => {
+  const storeId = '11111111-1111-4111-8111-111111111111';
+  const skuId = '22222222-2222-4222-8222-222222222222';
+
+  it('requires the store identity and rejects unbounded or extra filters', () => {
+    expect(
+      publicStoreProductQuerySchema.parse({ storeId, skuId, q: '  饼干  ', limit: '2' }),
+    ).toEqual({
+      storeId,
+      skuId,
+      q: '饼干',
+      limit: 2,
+    });
+    for (const invalid of [
+      {},
+      { skuId },
+      { storeId: 'wrong' },
+      { storeId, limit: 101 },
+      { storeId, unknown: true },
+    ]) {
+      expect(publicStoreProductQuerySchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  it('contains only scoped public merchandise fields and rejects negative stock or price', () => {
+    const item = {
+      storeId,
+      product: { id: skuId, name: '饼干', coverUrl: null },
+      sku: { id: skuId, code: 'PACKAGED-001', name: '盒装', priceMinor: 1200 },
+      stock: { available: 2 },
+      sellAvailable: false,
+    };
+    expect(publicStoreProductResponseSchema.safeParse({ items: [item] }).success).toBe(true);
+    expect(
+      publicStoreProductResponseSchema.safeParse({ items: [{ ...item, stock: { available: -1 } }] })
+        .success,
+    ).toBe(false);
+    expect(
+      publicStoreProductResponseSchema.safeParse({
+        items: [{ ...item, sku: { ...item.sku, priceMinor: -1 } }],
+      }).success,
+    ).toBe(false);
   });
 });
 

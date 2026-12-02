@@ -7,9 +7,12 @@ import type { FastifyInstance } from 'fastify';
 const frozenConsumerWrites = new Set([
   'POST /api/v1/commerce/cart/items',
   'PUT /api/v1/commerce/cart/items/:id',
+  'DELETE /api/v1/commerce/cart/items/:id',
   'POST /api/v1/commerce/orders',
+  'POST /api/v1/commerce/orders/:id/cancel',
   'POST /api/v1/fulfillment/orders',
   'POST /api/v1/rentals',
+  'POST /api/v1/rentals/:id/cancel',
   'POST /api/v1/payments/wechat',
   'POST /api/v1/staff/refunds',
   'POST /api/v1/staff/stores/:storeId/refunds',
@@ -17,15 +20,19 @@ const frozenConsumerWrites = new Set([
   'POST /api/v1/staff/stores/:storeId/payments/:id/reconcile',
   'POST /api/v1/staff/rentals/:id/borrow',
   'POST /api/v1/staff/rentals/:id/return',
+  'POST /api/v1/staff/rentals/:id/cancel',
   'POST /api/v1/staff/fulfillment/orders/:id/pickup/ready',
   'POST /api/v1/staff/fulfillment/orders/:id/pickup/verify',
   'POST /api/v1/staff/fulfillment/orders/:id/delivery/dispatch',
   'POST /api/v1/staff/fulfillment/orders/:id/delivery/complete',
   'POST /api/v1/commissions/withdrawals',
+  'POST /api/v1/commissions/withdrawals/:id/cancel',
   'POST /api/v1/staff/commissions/rules',
   'POST /api/v1/staff/commissions/rules/:id/status',
   'POST /api/v1/staff/commissions/events/:id/settle',
   'POST /api/v1/staff/commissions/withdrawals/:id/review',
+  'POST /api/v1/staff/finance/reconciliation-runs',
+  'POST /api/v1/staff/delivery-zones',
   'POST /api/v1/staff/ai/jobs',
   'POST /api/v1/staff/ai/jobs/:id/retry',
 ]);
@@ -34,9 +41,24 @@ export function registerPublicLaunchWriteFreeze(app: FastifyInstance, environmen
   if (environment !== 'production') return;
   app.addHook('onRequest', (request, reply, done) => {
     const route = request.routeOptions.url;
-    const isDeferredAiWrite =
-      route?.startsWith('/api/v1/ai/') && (request.method === 'POST' || request.method === 'PATCH');
-    if (!route || (!isDeferredAiWrite && !frozenConsumerWrites.has(`${request.method} ${route}`))) {
+    const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+    const isDeferredAiWrite = isMutation && route?.startsWith('/api/v1/ai/');
+    // Future cancellation/review routes must not silently bypass the freeze.
+    const isDeferredCommissionWrite =
+      isMutation &&
+      (route?.startsWith('/api/v1/commissions/withdrawals') ||
+        route?.startsWith('/api/v1/staff/commissions/'));
+    // Food batch changes are retained for isolated UAT but cannot be enabled
+    // on the public launch merely by flipping FOOD_STOCK_WRITES_ENABLED.
+    const isDeferredFoodStockWrite =
+      isMutation && route?.startsWith('/api/v1/staff/inventory/food-stock/');
+    if (
+      !route ||
+      (!isDeferredAiWrite &&
+        !isDeferredCommissionWrite &&
+        !isDeferredFoodStockWrite &&
+        !frozenConsumerWrites.has(`${request.method} ${route}`))
+    ) {
       done();
       return;
     }

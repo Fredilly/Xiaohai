@@ -189,12 +189,17 @@ export class CommerceService {
     };
   }
 
-  private async getCartId(consumerUserId: string, query: Db | Tx = this.db) {
+  private async findCartId(consumerUserId: string, query: Db | Tx = this.db) {
     const [existing] = await query
       .select({ id: carts.id })
       .from(carts)
       .where(eq(carts.consumerUserId, consumerUserId));
-    if (existing) return existing.id;
+    return existing?.id ?? null;
+  }
+
+  private async getCartId(consumerUserId: string, query: Db | Tx = this.db) {
+    const existingId = await this.findCartId(consumerUserId, query);
+    if (existingId) return existingId;
     const [created] = await query
       .insert(carts)
       .values({ consumerUserId })
@@ -214,7 +219,11 @@ export class CommerceService {
     query: Db | Tx = this.db,
     lockPrices = false,
   ): Promise<CartResponse> {
-    const cartId = await this.getCartId(consumerUserId, query);
+    // GET /commerce/cart and checkout previews must be pure reads, including
+    // for a new consumer who has never created a cart. Only write commands
+    // may create the cart row; the public launch allows these read paths.
+    const cartId = await this.findCartId(consumerUserId, query);
+    if (!cartId) return { items: [], subtotalMinor: 0 };
     const rows = await query
       .select({ item: cartItems, sku: skus, product: products })
       .from(cartItems)

@@ -31,7 +31,7 @@ describe('store production launch financial controls', () => {
   });
 
   it('retains staging rental and payment UAT actions', () => {
-    vi.stubEnv('VITE_PUBLIC_LAUNCH_READ_ONLY', '');
+    vi.stubEnv('VITE_PUBLIC_LAUNCH_READ_ONLY', 'false');
     expect(launchFinancialWritesEnabled()).toBe(true);
     const rental = renderToStaticMarkup(
       <RentalPanel token="synthetic" storeId="store" staffAccountId="staff" />,
@@ -42,4 +42,16 @@ describe('store production launch financial controls', () => {
     );
     expect(fulfillment).not.toContain('自提准备、核销、配送出库和完成操作暂未开放');
   });
+
+  it.each(['', 'unknown', 'False'])(
+    'keeps deferred Store controls closed for an unapproved flag %s',
+    (flag) => {
+      vi.stubEnv('VITE_PUBLIC_LAUNCH_READ_ONLY', flag);
+      expect(launchFinancialWritesEnabled()).toBe(false);
+      const rental = renderToStaticMarkup(
+        <RentalPanel token="synthetic" storeId="store" staffAccountId="staff" />,
+      );
+      expect(rental).toContain('借出与归还操作暂未开放');
+    },
+  );
 });

@@ -214,6 +214,8 @@ jobs:
       - run: pnpm --filter @xiaohai/db db:migrate
       - name: Verify incremental 0036→0038 repair on a second disposable PostgreSQL DB
         run: pnpm --filter @xiaohai/db exec node test/stacked-upgrade.integration.mjs
+      - name: Rehearse 0042→0043 store-price migration and pre-upgrade restore (disposable DB)
+        run: pnpm --filter @xiaohai/db exec node test/store-price-migration-recovery.integration.mjs
       - name: Scanner PostgreSQL integration (disposable DB)
         run: pnpm --filter @xiaohai/db test:reliability-integration
       - run: pnpm test:integration

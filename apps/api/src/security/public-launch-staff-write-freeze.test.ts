@@ -17,7 +17,9 @@ const deferredWrites = [
   `/api/v1/staff/stores/${id}/payments/${id}/reconcile`,
   `/api/v1/staff/rentals/${id}/borrow`,
   `/api/v1/staff/rentals/${id}/return`,
+  `/api/v1/staff/rentals/${id}/cancel`,
   '/api/v1/commissions/withdrawals',
+  `/api/v1/commissions/withdrawals/${id}/cancel`,
   '/api/v1/staff/commissions/rules',
   `/api/v1/staff/commissions/rules/${id}/status`,
   `/api/v1/staff/commissions/events/${id}/settle`,
@@ -115,7 +117,7 @@ describe('production V1 finance/rental write boundary on registered routes', () 
     },
   );
 
-  it('preserves permitted reads and explicit cancellations in production', async () => {
+  it('preserves permitted reads without executing frozen cancellations in production', async () => {
     const { app, spies } = fixture('production');
     try {
       const reads = [
@@ -133,20 +135,8 @@ describe('production V1 finance/rental write boundary on registered routes', () 
         });
         expect(response.statusCode, url).toBe(200);
       }
-      const rentalCancellation = await app.inject({
-        method: 'POST',
-        url: `/api/v1/staff/rentals/${id}/cancel`,
-        payload: { idempotencyKey: key },
-      });
-      expect(rentalCancellation.statusCode).toBe(200);
-      expect(spies.cancelStaff).toHaveBeenCalledOnce();
-      const withdrawalCancellation = await app.inject({
-        method: 'POST',
-        url: `/api/v1/commissions/withdrawals/${id}/cancel`,
-        headers: { authorization: 'Bearer test' },
-      });
-      expect(withdrawalCancellation.statusCode).toBe(200);
-      expect(spies.cancelWithdrawal).toHaveBeenCalledOnce();
+      expect(spies.cancelStaff).not.toHaveBeenCalled();
+      expect(spies.cancelWithdrawal).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }

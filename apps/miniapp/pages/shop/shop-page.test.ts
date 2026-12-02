@@ -69,7 +69,7 @@ describe('shop catalog and BOS image recovery (#70)', () => {
         }),
     );
     read.mockResolvedValueOnce({
-      products: [item('new-book', 'https://bos.invalid/new.jpg')],
+      products: [item('new-book', 'https://cdn.example.com/new.jpg')],
     } as never);
     const shop = page();
 
@@ -83,7 +83,7 @@ describe('shop catalog and BOS image recovery (#70)', () => {
     expect(read).toHaveBeenNthCalledWith(1, 'old');
     expect(read).toHaveBeenNthCalledWith(2, 'new');
     expect(shop.data.products).toMatchObject([
-      { id: 'new-book', displayCoverUrl: 'https://bos.invalid/new.jpg' },
+      { id: 'new-book', displayCoverUrl: 'https://cdn.example.com/new.jpg' },
     ]);
     expect(shop.data.loading).toBe(false);
     expect(shop.data.error).toBe(false);

@@ -1,12 +1,15 @@
-import { and, asc, eq, ilike, isNull, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNull, isNotNull, or, sql } from 'drizzle-orm';
 import {
   publicInventoryItemSchema,
   publicInventorySearchResponseSchema,
+  publicStoreProductResponseSchema,
   type PublicInventoryQuery,
+  type PublicStoreProductQuery,
 } from '@xiaohai/contracts/inventory';
 import {
   bookEditions,
   books,
+  foodBatches,
   franchisees,
   products,
   regions,
@@ -16,11 +19,101 @@ import {
   stores,
   type createDatabase,
 } from '@xiaohai/db';
+import { isPublicProductImageUrl } from '../commerce/commerce-service.js';
 
 type Database = ReturnType<typeof createDatabase>['db'];
 
 export class InventorySearchService {
   constructor(private readonly db: Database) {}
+
+  async searchPublicStoreProducts(input: PublicStoreProductQuery) {
+    const availableSql = sql<number>`(${storeInventory.onHand} - ${storeInventory.reserved} - ${storeInventory.rentalReserved})`;
+    const rows = await this.db
+      .select({
+        storeId: storeInventory.storeId,
+        productId: products.id,
+        productName: products.name,
+        coverUrl: products.coverUrl,
+        skuId: skus.id,
+        skuCode: skus.code,
+        skuName: skus.name,
+        priceMinor: sql<number>`${storeCatalogMetadata.storePriceMinor}`,
+        availableForSale: skus.availableForSale,
+        available: availableSql,
+      })
+      .from(storeInventory)
+      .innerJoin(skus, eq(storeInventory.skuId, skus.id))
+      .innerJoin(products, eq(skus.productId, products.id))
+      .innerJoin(
+        storeCatalogMetadata,
+        and(
+          eq(storeCatalogMetadata.storeId, storeInventory.storeId),
+          eq(storeCatalogMetadata.skuId, storeInventory.skuId),
+        ),
+      )
+      .innerJoin(stores, eq(storeInventory.storeId, stores.id))
+      .innerJoin(regions, eq(stores.regionId, regions.id))
+      .leftJoin(franchisees, eq(stores.franchiseeId, franchisees.id))
+      .where(
+        and(
+          eq(storeInventory.storeId, input.storeId),
+          // Book inventory and rental search retain their established endpoint.
+          isNull(products.bookEditionId),
+          eq(products.status, 'ACTIVE'),
+          eq(skus.status, 'ACTIVE'),
+          isNotNull(storeCatalogMetadata.storePriceMinor),
+          eq(stores.operationalStatus, 'ACTIVE'),
+          eq(regions.operationalStatus, 'ACTIVE'),
+          or(isNull(stores.franchiseeId), eq(franchisees.operationalStatus, 'ACTIVE')),
+          sql`${availableSql} > 0`,
+          input.skuId ? eq(skus.id, input.skuId) : undefined,
+          input.q
+            ? or(
+                ilike(products.name, `%${input.q}%`),
+                ilike(skus.name, `%${input.q}%`),
+                ilike(skus.code, `%${input.q}%`),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(asc(products.name), asc(skus.code), asc(skus.id))
+      .limit(input.limit ?? 30);
+
+    // In the V1 read-only launch, inventory backed by food batches is visible
+    // for stock lookup but never advertised as sellable before food acceptance.
+    const foodRows = rows.length
+      ? await this.db
+          .selectDistinct({ skuId: foodBatches.skuId })
+          .from(foodBatches)
+          // Food purchasing is blocked by SKU globally in CommerceService;
+          // keep this public availability flag consistent across stores.
+          .where(
+            inArray(
+              foodBatches.skuId,
+              rows.map((row) => row.skuId),
+            ),
+          )
+      : [];
+    const foodSkuIds = new Set(foodRows.map((row) => row.skuId));
+    return publicStoreProductResponseSchema.parse({
+      items: rows.map((row) => ({
+        storeId: row.storeId,
+        product: {
+          id: row.productId,
+          name: row.productName,
+          coverUrl: row.coverUrl && isPublicProductImageUrl(row.coverUrl) ? row.coverUrl : null,
+        },
+        sku: {
+          id: row.skuId,
+          code: row.skuCode,
+          name: row.skuName,
+          priceMinor: row.priceMinor,
+        },
+        stock: { available: Math.max(0, row.available) },
+        sellAvailable: row.availableForSale && !foodSkuIds.has(row.skuId),
+      })),
+    });
+  }
 
   async searchPublicBooks(input: PublicInventoryQuery) {
     const latitude = input.latitude;
@@ -145,7 +238,9 @@ export class InventorySearchService {
           product: {
             id: row.productId,
             name: row.productName,
-            coverUrl: row.coverUrl,
+            // Match the public catalog media policy: never expose signed,
+            // local, credential-bearing or otherwise private source URLs.
+            coverUrl: row.coverUrl && isPublicProductImageUrl(row.coverUrl) ? row.coverUrl : null,
           },
           sku: {
             id: row.skuId,

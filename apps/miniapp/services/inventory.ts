@@ -2,6 +2,7 @@ import type {
   InventoryAvailability,
   PublicInventoryItem,
   PublicInventoryQuery,
+  PublicStoreProductItem,
 } from '@xiaohai/contracts/inventory';
 import { getApiBaseUrl } from '../config';
 
@@ -66,3 +67,14 @@ export const searchInventory = (query: InventoryQuery = {}) =>
   request<{ items: PublicInventoryItem[] }>(`/api/v1/inventory/books${buildQuery(query)}`).then(
     (result) => result.items,
   );
+
+/** A separate public, store-scoped lookup for non-book merchandise. */
+export const searchStoreProducts = (query: {
+  storeId: string;
+  skuId?: string;
+  q?: string;
+  limit?: number;
+}) =>
+  request<{ items: PublicStoreProductItem[] }>(
+    `/api/v1/inventory/products${buildQuery(query)}`,
+  ).then((result) => result.items);

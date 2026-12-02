@@ -143,6 +143,45 @@ describe('home display content', () => {
     expect(sections[0]?.mediaUrl).toBeNull();
   });
 
+  it('does not render private or signed legacy HERO images from the CMS', () => {
+    const unsafe = [
+      'http://assets.example.com/hero.jpg',
+      'https://localhost/internal.jpg',
+      'https://10.0.0.1/internal.jpg',
+      'https://assets.example.com/secret.jpg?signature=private',
+    ];
+    for (const mediaUrl of unsafe) {
+      const sections: HomeSection[] = [
+        {
+          id: 'legacy',
+          sectionType: 'HERO',
+          title: '新活动',
+          displayOrder: 1,
+          config: {},
+          mediaUrl,
+        },
+      ];
+      expect(homeDisplaySections(sections)[0]?.mediaUrl).toBe('');
+      expect(sections[0]?.mediaUrl).toBe(mediaUrl);
+    }
+  });
+
+  it('falls back to the verified editorial image for an unsafe parent-child HERO', () => {
+    const sections: HomeSection[] = [
+      {
+        id: 'reading',
+        sectionType: 'HERO',
+        title: '亲子阅读',
+        displayOrder: 1,
+        config: {},
+        mediaUrl: 'file:///internal/private.jpg',
+      },
+    ];
+    expect(homeDisplaySections(sections)[0]?.mediaUrl).toBe(
+      miniappRemoteAssets.home.parentChildReading,
+    );
+  });
+
   it('does not replace unrelated CMS heroes with a parent-child reading photo', () => {
     const sections: HomeSection[] = [
       {

@@ -33,6 +33,29 @@ export function parseYuanToMinor(value: string): number | null {
   const minor = BigInt(yuan) * 100n + BigInt((fraction + '00').slice(0, 2));
   return minor <= 2147483647n ? Number(minor) : null;
 }
+export function canSubmitHqStoreCatalogEdit(saving: boolean, stale: boolean): boolean {
+  return !saving && !stale;
+}
+export function canSubmitHqProductEdit(saving: boolean): boolean {
+  return !saving;
+}
+
+type HqCatalogEditorReadIdentity = {
+  storeId: string;
+  storeVersion: number;
+  requestVersion: number;
+};
+
+export function isCurrentHqCatalogEditorRead(
+  requested: HqCatalogEditorReadIdentity,
+  current: HqCatalogEditorReadIdentity,
+): boolean {
+  return (
+    requested.storeId === current.storeId &&
+    requested.storeVersion === current.storeVersion &&
+    requested.requestVersion === current.requestVersion
+  );
+}
 export function isPreviewableProductImage(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -100,13 +123,16 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
   const [photoProduct, setPhotoProduct] = useState<Product | null>(null);
   const [creating, setCreating] = useState(false);
   const listVersion = useRef(0);
+  const productFormBusy = useRef(false);
   useEffect(() => {
     if (!creating && !editing && !photoProduct) return;
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setCreating(false);
-        setEditing(null);
-        setPhotoProduct(null);
+        if (!productFormBusy.current) {
+          setCreating(false);
+          setEditing(null);
+        }
+        if (photoProduct) setPhotoProduct(null);
       }
     }
     window.addEventListener('keydown', handleEscape);
@@ -228,7 +254,7 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
           className="catalog-editor-overlay"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
+            if (event.target === event.currentTarget && !productFormBusy.current) {
               setCreating(false);
               setEditing(null);
             }
@@ -245,8 +271,10 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
               type="button"
               aria-label="关闭总部商品表单"
               onClick={() => {
-                setCreating(false);
-                setEditing(null);
+                if (!productFormBusy.current) {
+                  setCreating(false);
+                  setEditing(null);
+                }
               }}
             >
               ×
@@ -256,14 +284,19 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
               initial={editing ?? blank}
               token={token}
               staffAccountId={staffAccountId}
+              onBusyChange={(busy) => {
+                productFormBusy.current = busy;
+              }}
               onOpenExisting={async (productId) => {
                 const existing = await getAdminProduct(token, productId);
                 setCreating(false);
                 setEditing(existing);
               }}
               onCancel={() => {
-                setCreating(false);
-                setEditing(null);
+                if (!productFormBusy.current) {
+                  setCreating(false);
+                  setEditing(null);
+                }
               }}
               onReload={() => {
                 setCreating(false);
@@ -331,8 +364,14 @@ function HqStoreCatalogSession({ token }: { token: string }) {
   const [status, setStatus] = useState('加载总部可管理门店…');
   const [reloadNonce, setReloadNonce] = useState(0);
   const storeReadVersion = useRef(0);
+  const editorRequestVersion = useRef(0);
   const selectedStore = useRef(storeId);
   selectedStore.current = storeId;
+
+  function closeEditor() {
+    editorRequestVersion.current++;
+    setEditing(null);
+  }
 
   useEffect(() => {
     let active = true;
@@ -353,7 +392,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
   useEffect(() => {
     if (!editing) return;
     function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setEditing(null);
+      if (event.key === 'Escape') closeEditor();
     }
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
@@ -385,10 +424,20 @@ function HqStoreCatalogSession({ token }: { token: string }) {
   async function openLatest(item: StoreCatalogItem) {
     const openingStore = storeId;
     const version = storeReadVersion.current;
+    const editorRequest = ++editorRequestVersion.current;
+    const isCurrent = () =>
+      isCurrentHqCatalogEditorRead(
+        { storeId: openingStore, storeVersion: version, requestVersion: editorRequest },
+        {
+          storeId: selectedStore.current,
+          storeVersion: storeReadVersion.current,
+          requestVersion: editorRequestVersion.current,
+        },
+      );
     setStatus('正在读取商品最新版本…');
     try {
       const result = await listHqStoreCatalog(token, openingStore);
-      if (version !== storeReadVersion.current || selectedStore.current !== openingStore) return;
+      if (!isCurrent()) return;
       const current = result.items.find((candidate) => candidate.skuId === item.skuId);
       if (!current) {
         setStatus('商品已不在当前门店列表中，请重新加载。');
@@ -398,7 +447,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
       setEditing(current);
       setStatus('已读取商品最新版本，可开始编辑。');
     } catch (error) {
-      if (version !== storeReadVersion.current || selectedStore.current !== openingStore) return;
+      if (!isCurrent()) return;
       setStatus(error instanceof Error ? error.message : '读取最新资料失败');
     }
   }
@@ -417,7 +466,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
             storeReadVersion.current++;
             selectedStore.current = event.target.value;
             setStoreId(event.target.value);
-            setEditing(null);
+            closeEditor();
             setItems([]);
           }}
         >
@@ -469,7 +518,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
           className="catalog-editor-overlay"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setEditing(null);
+            if (event.target === event.currentTarget) closeEditor();
           }}
         >
           <div
@@ -482,7 +531,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
               className="catalog-editor-close"
               type="button"
               aria-label="关闭总部商品编辑"
-              onClick={() => setEditing(null)}
+              onClick={closeEditor}
             >
               ×
             </button>
@@ -491,13 +540,13 @@ function HqStoreCatalogSession({ token }: { token: string }) {
               token={token}
               storeId={storeId}
               item={editing}
-              onCancel={() => setEditing(null)}
+              onCancel={closeEditor}
               onReload={() => {
-                setEditing(null);
+                closeEditor();
                 setReloadNonce((value) => value + 1);
               }}
               onSaved={() => {
-                setEditing(null);
+                closeEditor();
                 setReloadNonce((value) => value + 1);
               }}
             />
@@ -541,11 +590,17 @@ function HqStoreCatalogForm({
   });
   const [status, setStatus] = useState('请核对原值和新值');
   const [stale, setStale] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const setText = (key: keyof StoreCatalogEditRequest, value: string) =>
     setDraft((current) => ({ ...current, [key]: value || null }));
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (!canSubmitHqStoreCatalogEdit(savingRef.current, stale)) return;
+    // A ref closes the same-tick double-submit gap before React rerenders.
+    savingRef.current = true;
+    setSaving(true);
     try {
       const impact = await previewHqStoreCatalogEdit(token, storeId, item.skuId, draft);
       if (
@@ -565,6 +620,9 @@ function HqStoreCatalogForm({
       } else {
         setStatus(error instanceof Error ? error.message : '保存失败，请检查网络及权限。');
       }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -575,6 +633,7 @@ function HqStoreCatalogForm({
         商品名称
         <input
           value={draft.productName ?? ''}
+          disabled={saving}
           onChange={(event) => setText('productName', event.target.value)}
         />
       </label>
@@ -584,6 +643,7 @@ function HqStoreCatalogForm({
             书名
             <input
               value={draft.bookTitle ?? ''}
+              disabled={saving}
               onChange={(event) => setText('bookTitle', event.target.value)}
             />
           </label>
@@ -591,6 +651,7 @@ function HqStoreCatalogForm({
             作者
             <input
               value={draft.author ?? ''}
+              disabled={saving}
               onChange={(event) => setText('author', event.target.value)}
             />
           </label>
@@ -598,6 +659,7 @@ function HqStoreCatalogForm({
             出版社
             <input
               value={draft.publisher ?? ''}
+              disabled={saving}
               onChange={(event) => setText('publisher', event.target.value)}
             />
           </label>
@@ -605,6 +667,7 @@ function HqStoreCatalogForm({
             ISBN
             <input
               value={draft.isbn ?? ''}
+              disabled={saving}
               onChange={(event) => setText('isbn', event.target.value)}
             />
           </label>
@@ -617,6 +680,7 @@ function HqStoreCatalogForm({
           min="0"
           max="2147483647"
           value={draft.priceMinor ?? item.priceMinor}
+          disabled={saving}
           onChange={(event) =>
             setDraft((current) => ({ ...current, priceMinor: Number(event.target.value) }))
           }
@@ -626,6 +690,7 @@ function HqStoreCatalogForm({
         本店货架位置
         <input
           value={draft.shelfLocation ?? ''}
+          disabled={saving}
           onChange={(event) => setText('shelfLocation', event.target.value)}
         />
       </label>
@@ -633,19 +698,20 @@ function HqStoreCatalogForm({
         本店备注
         <textarea
           value={draft.storeNote ?? ''}
+          disabled={saving}
           onChange={(event) => setText('storeNote', event.target.value)}
         />
       </label>
       <p role="status">{status}</p>
       {stale && (
-        <button type="button" onClick={onReload}>
+        <button type="button" onClick={onReload} disabled={saving}>
           放弃本次编辑，重新加载最新资料
         </button>
       )}
-      <button type="submit" disabled={stale}>
-        保存正式资料
+      <button type="submit" disabled={!canSubmitHqStoreCatalogEdit(saving, stale)}>
+        {saving ? '核对并保存中…' : '保存正式资料'}
       </button>{' '}
-      <button type="button" onClick={onCancel}>
+      <button type="button" onClick={onCancel} disabled={saving}>
         取消
       </button>
     </form>
@@ -655,6 +721,7 @@ function ProductForm({
   initial,
   token,
   staffAccountId,
+  onBusyChange,
   onOpenExisting,
   onCancel,
   onReload,
@@ -663,6 +730,7 @@ function ProductForm({
   initial: Product | AdminProductInput;
   token: string;
   staffAccountId: string;
+  onBusyChange?: (busy: boolean) => void;
   onOpenExisting: (productId: string) => Promise<void>;
   onCancel: () => void;
   onReload: () => void;
@@ -672,6 +740,7 @@ function ProductForm({
   ) => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [hasPendingDraft, setHasPendingDraft] = useState(false);
   const editingExisting = 'productVersion' in initial;
   const [v, setV] = useState<AdminProductInput>({
@@ -827,7 +896,7 @@ function ProductForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (!canSubmitHqProductEdit(savingRef.current)) return;
     setError('');
     if (lookingUp) {
       setError('图书资料检索完成前不能保存。');
@@ -862,6 +931,8 @@ function ProductForm({
       },
       editingExisting,
     );
+    savingRef.current = true;
+    onBusyChange?.(true);
     setSaving(true);
     let draftKey: string | null = null;
     try {
@@ -917,6 +988,8 @@ function ProductForm({
         );
       }
     } finally {
+      savingRef.current = false;
+      onBusyChange?.(false);
       setSaving(false);
     }
   }
@@ -938,6 +1011,7 @@ function ProductForm({
             <input
               required
               value={v.name}
+              disabled={saving}
               onChange={(e) => {
                 invalidateLookup();
                 setV({ ...v, name: e.target.value });
@@ -950,6 +1024,7 @@ function ProductForm({
         简介
         <textarea
           value={v.description ?? ''}
+          disabled={saving}
           onChange={(e) => {
             invalidateLookup();
             setV({ ...v, description: e.target.value || null });
@@ -961,6 +1036,7 @@ function ProductForm({
         <input
           type="url"
           value={v.coverUrl ?? ''}
+          disabled={saving}
           onChange={(e) => {
             invalidateLookup();
             setV({ ...v, coverUrl: e.target.value || null });
@@ -973,6 +1049,7 @@ function ProductForm({
           aria-label="商品详情图片地址"
           rows={5}
           value={mediaText}
+          disabled={saving}
           onChange={(event) => {
             invalidateLookup();
             setMediaText(event.target.value);
@@ -1001,7 +1078,7 @@ function ProductForm({
         状态
         <select
           value={v.status}
-          disabled={!editingExisting}
+          disabled={!editingExisting || saving}
           onChange={(e) => {
             invalidateLookup();
             setV({
@@ -1025,6 +1102,7 @@ function ProductForm({
           <input
             type="checkbox"
             checked={isBook}
+            disabled={saving}
             onChange={(event) => {
               invalidateLookup();
               const next = event.target.checked;
@@ -1048,6 +1126,7 @@ function ProductForm({
             <input
               required
               value={v.book?.title ?? ''}
+              disabled={saving}
               onChange={(e) => updateBook('title', e.target.value)}
             />
           </label>
@@ -1056,6 +1135,7 @@ function ProductForm({
             <input
               required
               value={v.book?.author ?? ''}
+              disabled={saving}
               onChange={(e) => updateBook('author', e.target.value)}
             />
           </label>
@@ -1064,19 +1144,28 @@ function ProductForm({
             <input
               required
               value={v.book?.isbn ?? ''}
+              disabled={saving}
               onChange={(e) => updateBook('isbn', e.target.value)}
               onBlur={() => {
-                if (lookupPolicy.canLookUp) void lookupBook();
+                if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
               }}
             />
             {lookupPolicy.canLookUp && (
-              <button type="button" disabled={lookingUp} onClick={() => void lookupBook()}>
+              <button
+                type="button"
+                disabled={lookingUp || saving}
+                onClick={() => void lookupBook()}
+              >
                 {lookingUp ? '检索中…' : '检索已有资料'}
               </button>
             )}
             {lookupStatus && <small role="status">{lookupStatus}</small>}
             {existingProductId && (
-              <button type="button" onClick={() => void onOpenExisting(existingProductId)}>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void onOpenExisting(existingProductId)}
+              >
                 查看或编辑已有图书
               </button>
             )}
@@ -1085,6 +1174,7 @@ function ProductForm({
             出版社
             <input
               value={v.book?.publisher ?? ''}
+              disabled={saving}
               onChange={(e) => updateBook('publisher', e.target.value)}
             />
           </label>
@@ -1096,6 +1186,7 @@ function ProductForm({
           <input
             required
             value={v.sku.code}
+            disabled={saving}
             onChange={(e) => {
               invalidateLookup();
               setV({ ...v, sku: { ...v.sku, code: e.target.value } });
@@ -1108,6 +1199,7 @@ function ProductForm({
         <input
           required
           value={v.sku.name}
+          disabled={saving}
           onChange={(e) => {
             invalidateLookup();
             setV({ ...v, sku: { ...v.sku, name: e.target.value } });
@@ -1120,6 +1212,7 @@ function ProductForm({
           inputMode="decimal"
           required
           value={priceYuan}
+          disabled={saving}
           onChange={(e) => {
             invalidateLookup();
             // Keep partial decimal input intact until submission; do not rewrite
@@ -1132,7 +1225,7 @@ function ProductForm({
         <input
           type="checkbox"
           checked={v.sku.availableForSale}
-          disabled={!editingExisting && isBook}
+          disabled={(!editingExisting && isBook) || saving}
           onChange={(e) => {
             invalidateLookup();
             setV({ ...v, sku: { ...v.sku, availableForSale: e.target.checked } });
@@ -1144,6 +1237,7 @@ function ProductForm({
         SKU 状态
         <select
           value={v.sku.status}
+          disabled={saving}
           onChange={(e) => {
             invalidateLookup();
             setV({
@@ -1158,11 +1252,11 @@ function ProductForm({
       </label>
       {error && <p role="status">{error}</p>}
       {stale && (
-        <button type="button" onClick={onReload}>
+        <button type="button" onClick={onReload} disabled={saving}>
           重新加载最新商品资料
         </button>
       )}
-      <button type="button" onClick={onCancel}>
+      <button type="button" onClick={onCancel} disabled={saving}>
         取消
       </button>
       <button disabled={stale || lookingUp || existingBook || saving}>
