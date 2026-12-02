@@ -65,12 +65,18 @@ describe('M20 Staff admin contracts', () => {
     ).toBe(false);
 
     const roleId = '33333333-3333-4333-8333-333333333333';
-    expect(staffAdminReplaceRolesSchema.parse({ roleIds: [roleId] })).toEqual({
+    const expectedUpdatedAt = '2026-09-19T00:00:00.000Z';
+    expect(staffAdminReplaceRolesSchema.parse({ roleIds: [roleId], expectedUpdatedAt })).toEqual({
       roleIds: [roleId],
+      expectedUpdatedAt,
     });
-    expect(staffAdminReplaceRolesSchema.safeParse({ roleIds: [roleId, roleId] }).success).toBe(
-      false,
-    );
+    expect(
+      staffAdminReplaceRolesSchema.safeParse({
+        roleIds: [roleId, roleId],
+        expectedUpdatedAt,
+      }).success,
+    ).toBe(false);
+    expect(staffAdminReplaceRolesSchema.safeParse({ roleIds: [roleId] }).success).toBe(false);
   });
 
   it('validates role creation and permission replacement payloads', () => {
@@ -109,12 +115,17 @@ describe('M20 Staff admin contracts', () => {
     expect(
       staffAdminReplaceDataScopesSchema.parse({
         dataScopes: [{ type: 'STORE', id: storeId }],
+        expectedUpdatedAt: '2026-09-19T00:00:00.000Z',
       }),
-    ).toEqual({ dataScopes: [{ type: 'STORE', id: storeId }] });
+    ).toEqual({
+      dataScopes: [{ type: 'STORE', id: storeId }],
+      expectedUpdatedAt: '2026-09-19T00:00:00.000Z',
+    });
 
     expect(
       staffAdminReplaceDataScopesSchema.safeParse({
         dataScopes: [{ type: 'STORE', id: null }],
+        expectedUpdatedAt: '2026-09-19T00:00:00.000Z',
       }).success,
     ).toBe(false);
     expect(
@@ -123,6 +134,7 @@ describe('M20 Staff admin contracts', () => {
           { type: 'GLOBAL', id: null },
           { type: 'STORE', id: storeId },
         ],
+        expectedUpdatedAt: '2026-09-19T00:00:00.000Z',
       }).success,
     ).toBe(false);
   });

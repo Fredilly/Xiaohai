@@ -166,7 +166,10 @@ export function StaffAdminManager({
       .filter((value): value is string => typeof value === 'string');
     try {
       setStatus('正在更新角色…');
-      const updated = await replaceStaffRoles(token, detail.id, { roleIds });
+      const updated = await replaceStaffRoles(token, detail.id, {
+        roleIds,
+        expectedUpdatedAt: detail.updatedAt,
+      });
       setDetail(updated);
       await refresh();
       setStatus('角色已更新。');
@@ -194,7 +197,10 @@ export function StaffAdminManager({
         throw new Error('请至少选择一家门店');
       }
       setScopeStatus('正在更新授权范围…');
-      const updated = await replaceStaffDataScopes(token, detail.id, { dataScopes });
+      const updated = await replaceStaffDataScopes(token, detail.id, {
+        dataScopes,
+        expectedUpdatedAt: detail.updatedAt,
+      });
       setDetail(updated);
       await refresh();
       setScopeStatus('授权范围已更新，新的门店范围将在该账号下次登录时生效。');

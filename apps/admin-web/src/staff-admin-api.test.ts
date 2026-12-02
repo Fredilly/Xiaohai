@@ -98,9 +98,13 @@ describe('M20 Staff admin adapter', () => {
     });
     await setStaffEnabled('staff-token', staffId, false);
     await resetStaffPassword('staff-token', staffId, 'another-secure-passphrase');
-    await replaceStaffRoles('staff-token', staffId, { roleIds: [roleId] });
+    await replaceStaffRoles('staff-token', staffId, {
+      roleIds: [roleId],
+      expectedUpdatedAt: account.updatedAt,
+    });
     await replaceStaffDataScopes('staff-token', staffId, {
       dataScopes: [{ type: 'STORE', id: storeId }],
+      expectedUpdatedAt: account.updatedAt,
     });
 
     const expected = [

@@ -148,6 +148,16 @@ suite('M20 Staff administration PostgreSQL integration', () => {
     return errorResponseSchema.parse(response.json()).error.code;
   }
 
+  async function accountUpdatedAt(staffAccountId: string) {
+    const [row] = await database!.db
+      .select({ updatedAt: staffAccounts.updatedAt })
+      .from(staffAccounts)
+      .where(eq(staffAccounts.id, staffAccountId))
+      .limit(1);
+    if (!row) throw new Error('Missing Staff account in integration fixture');
+    return row.updatedAt.toISOString();
+  }
+
   it('requires explicit Staff permissions and GLOBAL Data Scope', async () => {
     const app = makeApp();
     const noPermission = await createStaff([]);
@@ -222,7 +232,7 @@ suite('M20 Staff administration PostgreSQL integration', () => {
 
   it('creates Staff and resets password without exposing password material', async () => {
     const app = makeApp();
-    const actor = await createStaff(['staff.read', 'staff.manage']);
+    const actor = await createStaff(['staff.read', 'staff.manage', 'stores.read']);
     const loginIdentifier = `created-${randomUUID().slice(0, 8)}@example.com`;
     const initialPassword = 'initial-secure-passphrase';
     const resetPassword = 'reset-secure-passphrase';
@@ -282,7 +292,7 @@ suite('M20 Staff administration PostgreSQL integration', () => {
 
   it('applies Role and Data Scope revocation on the next request', async () => {
     const app = makeApp();
-    const actor = await createStaff(['staff.read', 'staff.manage']);
+    const actor = await createStaff(['staff.read', 'staff.manage', 'stores.read']);
     const target = await createStaff(['staff.read']);
 
     const before = await app.inject({
@@ -297,7 +307,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
       headers: bearer(actor.token),
-      payload: { roleIds: [emptyRole.id] },
+      payload: {
+        roleIds: [emptyRole.id],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(removedRole.statusCode).toBe(200);
     expect(staffAdminAccountSchema.parse(removedRole.json()).roles[0]?.id).toBe(emptyRole.id);
@@ -313,7 +326,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
       headers: bearer(actor.token),
-      payload: { roleIds: [target.roleId] },
+      payload: {
+        roleIds: [target.roleId],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(restoredRole.statusCode).toBe(200);
 
@@ -332,7 +348,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/data-scopes`,
       headers: bearer(actor.token),
-      payload: { dataScopes: [{ type: 'STORE', id: storeId }] },
+      payload: {
+        dataScopes: [{ type: 'STORE', id: storeId }],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(rejectedIncompatibleScope.statusCode).toBe(409);
     expect(errorCode(rejectedIncompatibleScope)).toBe('SCOPE_PERMISSION_CONFLICT');
@@ -342,14 +361,20 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
       headers: bearer(actor.token),
-      payload: { roleIds: [storeRole.id] },
+      payload: {
+        roleIds: [storeRole.id],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(assignedStoreRole.statusCode).toBe(200);
     const scoped = await app.inject({
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/data-scopes`,
       headers: bearer(actor.token),
-      payload: { dataScopes: [{ type: 'STORE', id: storeId }] },
+      payload: {
+        dataScopes: [{ type: 'STORE', id: storeId }],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(scoped.statusCode).toBe(200);
     expect(staffAdminAccountSchema.parse(scoped.json()).dataScopes).toEqual([
@@ -362,6 +387,117 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       headers: bearer(target.token),
     });
     expect(afterScopeRevocation.statusCode).toBe(403);
+
+    await app.close();
+  });
+
+  it('enforces the actor permission ceiling and rejects stale Role or Scope writes', async () => {
+    const app = makeApp();
+    const actor = await createStaff(['staff.read', 'staff.manage']);
+    const target = await createStaff(['staff.read']);
+    const higherTarget = await createStaff(['staff.read', 'finance.read']);
+    const emptyRole = await createRole([]);
+    const financeRole = await createRole(['finance.read']);
+    const sharedRole = await createRole(['staff.read']);
+    await database!.db
+      .insert(staffRoles)
+      .values({ staffAccountId: higherTarget.id, roleId: sharedRole.id });
+    const financePermissionId = await ensurePermission('finance.read');
+    const staffReadPermissionId = await ensurePermission('staff.read');
+
+    const deniedRoleCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/staff/admin/roles',
+      headers: bearer(actor.token),
+      payload: {
+        key: `FINANCE_${randomUUID().slice(0, 8)}`,
+        displayName: 'Finance escalation',
+        description: null,
+        permissionIds: [financePermissionId],
+      },
+    });
+    expect(deniedRoleCreate.statusCode).toBe(403);
+    expect(errorCode(deniedRoleCreate)).toBe('DELEGATION_FORBIDDEN');
+
+    const deniedRoleAssignment = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
+      headers: bearer(actor.token),
+      payload: {
+        roleIds: [financeRole.id],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
+    });
+    expect(deniedRoleAssignment.statusCode).toBe(403);
+    expect(errorCode(deniedRoleAssignment)).toBe('DELEGATION_FORBIDDEN');
+
+    const deniedHigherAccountMutation = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/staff/admin/accounts/${higherTarget.id}/enabled`,
+      headers: bearer(actor.token),
+      payload: { enabled: false },
+    });
+    expect(deniedHigherAccountMutation.statusCode).toBe(403);
+    expect(errorCode(deniedHigherAccountMutation)).toBe('DELEGATION_FORBIDDEN');
+
+    const [sharedRoleVersion] = await database!.db
+      .select({ updatedAt: roles.updatedAt })
+      .from(roles)
+      .where(eq(roles.id, sharedRole.id))
+      .limit(1);
+    const deniedIndirectHigherAccountMutation = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/roles/${sharedRole.id}`,
+      headers: bearer(actor.token),
+      payload: {
+        displayName: 'Shared reader',
+        description: null,
+        permissionIds: [staffReadPermissionId],
+        expectedUpdatedAt: sharedRoleVersion!.updatedAt.toISOString(),
+      },
+    });
+    expect(deniedIndirectHigherAccountMutation.statusCode).toBe(403);
+    expect(errorCode(deniedIndirectHigherAccountMutation)).toBe('DELEGATION_FORBIDDEN');
+
+    const rolesVersion = await accountUpdatedAt(target.id);
+    const firstRoleWrite = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
+      headers: bearer(actor.token),
+      payload: { roleIds: [emptyRole.id], expectedUpdatedAt: rolesVersion },
+    });
+    expect(firstRoleWrite.statusCode).toBe(200);
+    const staleRoleWrite = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
+      headers: bearer(actor.token),
+      payload: { roleIds: [target.roleId], expectedUpdatedAt: rolesVersion },
+    });
+    expect(staleRoleWrite.statusCode).toBe(409);
+    expect(errorCode(staleRoleWrite)).toBe('CONFLICT');
+
+    const scopesVersion = await accountUpdatedAt(target.id);
+    const firstScopeWrite = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/data-scopes`,
+      headers: bearer(actor.token),
+      payload: {
+        dataScopes: [{ type: 'GLOBAL', id: null }],
+        expectedUpdatedAt: scopesVersion,
+      },
+    });
+    expect(firstScopeWrite.statusCode).toBe(200);
+    const staleScopeWrite = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/data-scopes`,
+      headers: bearer(actor.token),
+      payload: {
+        dataScopes: [],
+        expectedUpdatedAt: scopesVersion,
+      },
+    });
+    expect(staleScopeWrite.statusCode).toBe(409);
+    expect(errorCode(staleScopeWrite)).toBe('CONFLICT');
 
     await app.close();
   });
@@ -384,7 +520,7 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${actor.id}/roles`,
       headers: bearer(actor.token),
-      payload: { roleIds: [] },
+      payload: { roleIds: [], expectedUpdatedAt: await accountUpdatedAt(actor.id) },
     });
     expect(selfRoles.statusCode).toBe(409);
     expect(errorCode(selfRoles)).toBe('SELF_LOCKOUT');
@@ -393,7 +529,7 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${actor.id}/data-scopes`,
       headers: bearer(actor.token),
-      payload: { dataScopes: [] },
+      payload: { dataScopes: [], expectedUpdatedAt: await accountUpdatedAt(actor.id) },
     });
     expect(selfScopes.statusCode).toBe(409);
     expect(errorCode(selfScopes)).toBe('SELF_LOCKOUT');
@@ -402,7 +538,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
       headers: bearer(actor.token),
-      payload: { roleIds: [randomUUID()] },
+      payload: {
+        roleIds: [randomUUID()],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(invalidRole.statusCode).toBe(400);
     expect(errorCode(invalidRole)).toBe('INVALID_REFERENCE');
@@ -411,7 +550,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/data-scopes`,
       headers: bearer(actor.token),
-      payload: { dataScopes: [{ type: 'STORE', id: randomUUID() }] },
+      payload: {
+        dataScopes: [{ type: 'STORE', id: randomUUID() }],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(invalidScope.statusCode).toBe(400);
     expect(errorCode(invalidScope)).toBe('INVALID_REFERENCE');
@@ -451,7 +593,7 @@ suite('M20 Staff administration PostgreSQL integration', () => {
 
   it('creates and edits roles while preventing scoped HQ privilege assignment in either order', async () => {
     const app = makeApp();
-    const actor = await createStaff(['staff.read', 'staff.manage']);
+    const actor = await createStaff(['staff.read', 'staff.manage', 'stores.read', 'catalog.edit']);
     const storeId = await createStore();
     const target = await createStaff([], { type: 'STORE', id: storeId });
     const storesReadId = await ensurePermission('stores.read');
@@ -482,7 +624,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
       headers: bearer(actor.token),
-      payload: { roleIds: [created.id] },
+      payload: {
+        roleIds: [created.id],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(assigned.statusCode).toBe(200);
 
@@ -491,7 +636,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
       headers: bearer(actor.token),
-      payload: { roleIds: [incompatibleRole.id] },
+      payload: {
+        roleIds: [incompatibleRole.id],
+        expectedUpdatedAt: await accountUpdatedAt(target.id),
+      },
     });
     expect(rejectedRoleFirst.statusCode).toBe(409);
     expect(errorCode(rejectedRoleFirst)).toBe('SCOPE_PERMISSION_CONFLICT');
@@ -501,7 +649,10 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${globalTarget.id}/data-scopes`,
       headers: bearer(actor.token),
-      payload: { dataScopes: [{ type: 'STORE', id: storeId }] },
+      payload: {
+        dataScopes: [{ type: 'STORE', id: storeId }],
+        expectedUpdatedAt: await accountUpdatedAt(globalTarget.id),
+      },
     });
     expect(rejectedScopeSecond.statusCode).toBe(409);
     expect(errorCode(rejectedScopeSecond)).toBe('SCOPE_PERMISSION_CONFLICT');

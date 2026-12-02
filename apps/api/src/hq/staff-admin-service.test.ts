@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { assertStaffScopePermissionCompatibility, StaffAdminError } from './staff-admin-service.js';
+import {
+  assertPermissionCeiling,
+  assertStaffScopePermissionCompatibility,
+  StaffAdminError,
+} from './staff-admin-service.js';
 
 describe('Staff role and data-scope compatibility', () => {
   it('allows explicit daily operations permissions for a store-scoped account', () => {
@@ -28,5 +32,16 @@ describe('Staff role and data-scope compatibility', () => {
     expect(() =>
       assertStaffScopePermissionCompatibility(['GLOBAL', 'STORE'], ['staff.manage']),
     ).toThrow(new StaffAdminError('SCOPE_PERMISSION_CONFLICT'));
+  });
+});
+
+describe('Staff authorization delegation ceiling', () => {
+  it('permits only a subset of the acting Staff permissions', () => {
+    expect(() =>
+      assertPermissionCeiling(['staff.read'], ['staff.read', 'staff.manage']),
+    ).not.toThrow();
+    expect(() =>
+      assertPermissionCeiling(['staff.read', 'finance.read'], ['staff.read', 'staff.manage']),
+    ).toThrow(new StaffAdminError('DELEGATION_FORBIDDEN'));
   });
 });

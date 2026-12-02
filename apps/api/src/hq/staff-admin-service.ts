@@ -42,7 +42,12 @@ export type StaffAdminAuditContext = {
 export class StaffAdminError extends Error {
   constructor(
     readonly code:
-      'NOT_FOUND' | 'CONFLICT' | 'INVALID_REFERENCE' | 'SELF_LOCKOUT' | 'SCOPE_PERMISSION_CONFLICT',
+      | 'NOT_FOUND'
+      | 'CONFLICT'
+      | 'INVALID_REFERENCE'
+      | 'SELF_LOCKOUT'
+      | 'SCOPE_PERMISSION_CONFLICT'
+      | 'DELEGATION_FORBIDDEN',
   ) {
     super(code);
   }
@@ -161,6 +166,8 @@ export class StaffAdminService {
     if (id === audit.actorStaffAccountId && !enabled) throw new StaffAdminError('SELF_LOCKOUT');
 
     await this.db.transaction(async (tx) => {
+      await lockRbacAdministration(tx);
+      await assertCanManageStaff(tx, id, audit.actorStaffAccountId);
       const [updated] = await tx
         .update(staffAccounts)
         .set({
@@ -191,6 +198,8 @@ export class StaffAdminService {
     const passwordHash = await this.passwordHasher.hash(password);
 
     await this.db.transaction(async (tx) => {
+      await lockRbacAdministration(tx);
+      await assertCanManageStaff(tx, id, audit.actorStaffAccountId);
       const [updated] = await tx
         .update(staffAccounts)
         .set({
@@ -221,11 +230,15 @@ export class StaffAdminService {
     await this.db.transaction(async (tx) => {
       await lockRbacAdministration(tx);
       const [target] = await tx
-        .select({ id: staffAccounts.id })
+        .select({ id: staffAccounts.id, updatedAt: staffAccounts.updatedAt })
         .from(staffAccounts)
         .where(eq(staffAccounts.id, id))
         .limit(1);
       if (!target) throw new StaffAdminError('NOT_FOUND');
+      if (target.updatedAt.toISOString() !== input.expectedUpdatedAt) {
+        throw new StaffAdminError('CONFLICT');
+      }
+      await assertCanManageStaff(tx, id, audit.actorStaffAccountId);
       await ensureRoleReferences(tx, input.roleIds);
       const scopeRows = await tx
         .select({ type: staffDataScopes.scopeType })
@@ -238,6 +251,10 @@ export class StaffAdminService {
             .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
             .where(inArray(rolePermissions.roleId, input.roleIds))
         : [];
+      assertPermissionCeiling(
+        permissionRows.map((permission) => permission.key),
+        await loadStaffPermissionKeys(tx, audit.actorStaffAccountId),
+      );
       assertStaffScopePermissionCompatibility(
         scopeRows.map((scope) => scope.type),
         permissionRows.map((permission) => permission.key),
@@ -251,7 +268,7 @@ export class StaffAdminService {
           })),
         );
       }
-      await tx.update(staffAccounts).set({ updatedAt: new Date() }).where(eq(staffAccounts.id, id));
+      await touchStaffAccount(tx, id);
       await tx.insert(auditLogs).values({
         actorStaffAccountId: audit.actorStaffAccountId,
         actionKey: 'staff.account.replace_roles',
@@ -275,11 +292,15 @@ export class StaffAdminService {
     await this.db.transaction(async (tx) => {
       await lockRbacAdministration(tx);
       const [target] = await tx
-        .select({ id: staffAccounts.id })
+        .select({ id: staffAccounts.id, updatedAt: staffAccounts.updatedAt })
         .from(staffAccounts)
         .where(eq(staffAccounts.id, id))
         .limit(1);
       if (!target) throw new StaffAdminError('NOT_FOUND');
+      if (target.updatedAt.toISOString() !== input.expectedUpdatedAt) {
+        throw new StaffAdminError('CONFLICT');
+      }
+      await assertCanManageStaff(tx, id, audit.actorStaffAccountId);
       await this.ensureScopeTargetsExist(input.dataScopes);
       const permissionRows = await tx
         .select({ key: permissions.key })
@@ -301,7 +322,7 @@ export class StaffAdminService {
           })),
         );
       }
-      await tx.update(staffAccounts).set({ updatedAt: new Date() }).where(eq(staffAccounts.id, id));
+      await touchStaffAccount(tx, id);
       await tx.insert(auditLogs).values({
         actorStaffAccountId: audit.actorStaffAccountId,
         actionKey: 'staff.account.replace_data_scopes',
@@ -392,6 +413,16 @@ export class StaffAdminService {
     const roleId = await this.db.transaction(async (tx) => {
       await lockRbacAdministration(tx);
       await ensurePermissionReferences(tx, input.permissionIds);
+      const permissionRows = input.permissionIds.length
+        ? await tx
+            .select({ key: permissions.key })
+            .from(permissions)
+            .where(inArray(permissions.id, input.permissionIds))
+        : [];
+      assertPermissionCeiling(
+        permissionRows.map((permission) => permission.key),
+        await loadStaffPermissionKeys(tx, audit.actorStaffAccountId),
+      );
       const now = new Date();
       const [created] = await tx
         .insert(roles)
@@ -450,6 +481,7 @@ export class StaffAdminService {
       if (role.updatedAt.toISOString() !== input.expectedUpdatedAt) {
         throw new StaffAdminError('CONFLICT');
       }
+      await assertCanManageRoleAssignments(tx, id, audit.actorStaffAccountId);
       await ensurePermissionReferences(tx, input.permissionIds);
       const permissionRows = input.permissionIds.length
         ? await tx
@@ -463,9 +495,18 @@ export class StaffAdminService {
         .innerJoin(staffDataScopes, eq(staffRoles.staffAccountId, staffDataScopes.staffAccountId))
         .where(eq(staffRoles.roleId, id));
       const previousPermissionRows = await tx
-        .select({ id: rolePermissions.permissionId })
+        .select({ id: rolePermissions.permissionId, key: permissions.key })
         .from(rolePermissions)
+        .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
         .where(eq(rolePermissions.roleId, id));
+      assertPermissionCeiling(
+        previousPermissionRows.map((permission) => permission.key),
+        await loadStaffPermissionKeys(tx, audit.actorStaffAccountId),
+      );
+      assertPermissionCeiling(
+        permissionRows.map((permission) => permission.key),
+        await loadStaffPermissionKeys(tx, audit.actorStaffAccountId),
+      );
       assertStaffScopePermissionCompatibility(
         assignedScopeRows.map((scope) => scope.type),
         permissionRows.map((permission) => permission.key),
@@ -476,7 +517,7 @@ export class StaffAdminService {
         .set({
           displayName: input.displayName,
           description: input.description,
-          updatedAt: new Date(),
+          updatedAt: sql`greatest(now(), ${roles.updatedAt} + interval '1 millisecond')`,
         })
         .where(eq(roles.id, id));
       await tx.delete(rolePermissions).where(eq(rolePermissions.roleId, id));
@@ -623,6 +664,61 @@ async function ensurePermissionReferences(tx: RbacTransaction, permissionIds: st
     .from(permissions)
     .where(inArray(permissions.id, permissionIds));
   if (rows.length !== permissionIds.length) throw new StaffAdminError('INVALID_REFERENCE');
+}
+
+async function loadStaffPermissionKeys(tx: RbacTransaction, staffAccountId: string) {
+  const rows = await tx
+    .select({ key: permissions.key })
+    .from(staffRoles)
+    .innerJoin(rolePermissions, eq(staffRoles.roleId, rolePermissions.roleId))
+    .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+    .where(eq(staffRoles.staffAccountId, staffAccountId));
+  return [...new Set(rows.map((row) => row.key))];
+}
+
+async function assertCanManageStaff(
+  tx: RbacTransaction,
+  staffAccountId: string,
+  actorStaffAccountId: string,
+) {
+  const [targetPermissionKeys, actorPermissionKeys] = await Promise.all([
+    loadStaffPermissionKeys(tx, staffAccountId),
+    loadStaffPermissionKeys(tx, actorStaffAccountId),
+  ]);
+  assertPermissionCeiling(targetPermissionKeys, actorPermissionKeys);
+}
+
+async function assertCanManageRoleAssignments(
+  tx: RbacTransaction,
+  roleId: string,
+  actorStaffAccountId: string,
+) {
+  const assignedAccounts = await tx
+    .select({ staffAccountId: staffRoles.staffAccountId })
+    .from(staffRoles)
+    .where(eq(staffRoles.roleId, roleId));
+  for (const account of assignedAccounts) {
+    await assertCanManageStaff(tx, account.staffAccountId, actorStaffAccountId);
+  }
+}
+
+export function assertPermissionCeiling(
+  delegatedPermissionKeys: string[],
+  actorPermissionKeys: string[],
+) {
+  const actorPermissions = new Set(actorPermissionKeys);
+  if (delegatedPermissionKeys.some((key) => !actorPermissions.has(key))) {
+    throw new StaffAdminError('DELEGATION_FORBIDDEN');
+  }
+}
+
+async function touchStaffAccount(tx: RbacTransaction, staffAccountId: string) {
+  await tx
+    .update(staffAccounts)
+    .set({
+      updatedAt: sql`greatest(now(), ${staffAccounts.updatedAt} + interval '1 millisecond')`,
+    })
+    .where(eq(staffAccounts.id, staffAccountId));
 }
 
 export function assertStaffScopePermissionCompatibility(

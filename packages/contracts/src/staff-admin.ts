@@ -106,7 +106,10 @@ export const staffAdminResetPasswordSchema = z
   .strict();
 
 export const staffAdminReplaceRolesSchema = z
-  .object({ roleIds: z.array(z.uuid()).max(32) })
+  .object({
+    roleIds: z.array(z.uuid()).max(32),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
   .strict()
   .superRefine((value, context) => {
     if (new Set(value.roleIds).size !== value.roleIds.length) {
@@ -115,7 +118,10 @@ export const staffAdminReplaceRolesSchema = z
   });
 
 export const staffAdminReplaceDataScopesSchema = z
-  .object({ dataScopes: z.array(staffAdminDataScopeSchema).max(64) })
+  .object({
+    dataScopes: z.array(staffAdminDataScopeSchema).max(64),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
   .strict()
   .superRefine((value, context) => {
     const keys = value.dataScopes.map((scope) => `${scope.type}:${scope.id ?? ''}`);

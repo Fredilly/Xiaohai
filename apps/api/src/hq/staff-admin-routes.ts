@@ -219,7 +219,7 @@ function fail(request: FastifyRequest, reply: FastifyReply, error: unknown) {
     } else if (error.code === 'CONFLICT') {
       status = 409;
       code = 'CONFLICT';
-      message = 'Staff login identifier already exists';
+      message = 'Resource already exists or was changed by another session';
     } else if (error.code === 'SELF_LOCKOUT') {
       status = 409;
       code = 'SELF_LOCKOUT';
@@ -232,6 +232,10 @@ function fail(request: FastifyRequest, reply: FastifyReply, error: unknown) {
       status = 409;
       code = 'SCOPE_PERMISSION_CONFLICT';
       message = 'HQ-only permissions require GLOBAL data scope';
+    } else if (error.code === 'DELEGATION_FORBIDDEN') {
+      status = 403;
+      code = 'DELEGATION_FORBIDDEN';
+      message = 'Staff cannot grant or manage permissions above its own authorization';
     }
   }
 
