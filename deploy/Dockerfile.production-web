@@ -6,6 +6,9 @@ RUN corepack enable && corepack prepare pnpm@11.19.0 --activate
 COPY . .
 RUN pnpm install --frozen-lockfile
 ENV VITE_API_BASE_URL=""
+# The approved V1 launch keeps financial/rental/commission actions read-only.
+# This is a UI safeguard; the production API independently rejects the writes.
+ENV VITE_PUBLIC_LAUNCH_READ_ONLY="true"
 # Include workspace contracts and other transitive packages in a clean builder.
 RUN pnpm --filter '@xiaohai/store-web...' build && pnpm --filter '@xiaohai/admin-web...' build
 

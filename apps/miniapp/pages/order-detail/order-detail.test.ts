@@ -14,6 +14,7 @@ vi.mock('../../services/commerce', () => ({
 vi.mock('../../services/fulfillment', () => ({ getFulfillment: mocks.getFulfillment }));
 vi.mock('../../services/payments', () => ({ payOrder: mocks.payOrder }));
 vi.mock('../../services/consumer-session', () => ({ consumerToken: mocks.token }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 
 type DetailPage = {
   readSequence: number;

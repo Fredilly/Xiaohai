@@ -1,0 +1,38 @@
+{
+  "kind": "staging-only-store-web-source-review",
+  "date": "2026-11-29",
+  "status": "NOT_DEPLOYABLE_REVIEW_REQUIRED",
+  "deployedWebBaselineSha": "748f8c4a7c84844bfa1edda2d8843d8c9daae98b",
+  "sourceCommits": [
+    "c719611a2117b98dc9f5bfefa5186acf63524920",
+    "31233fd9d5e5ac7d4ae9d32030fac974ede3a0b8"
+  ],
+  "scope": "seven changed files only in apps/store-web/src",
+  "patch": {
+    "path": "store-web-only.patch",
+    "sha256": "268c3a42b4575670f6dfe7a5950996d3be38bf9299396c5c01bf492365e442b6"
+  },
+  "verification": {
+    "storeWebTests": "PASS: 16 files, 51 tests",
+    "storeWebLint": "PASS",
+    "storeWebTypecheck": "PASS",
+    "storeAndAdminBuild": "PASS: 3 tasks with dependencies; VITE_API_BASE_URL empty",
+    "fullPnPmCheck": "exit 0 in detached baseline worktree; shared Turborepo cache",
+    "stagingRuntime": "NOT TESTED",
+    "independentHumanReview": "PENDING",
+    "oneTimeStagingOperationApproval": "PENDING"
+  },
+  "localOnlyBuildReferences": {
+    "storeWeb": {
+      "index.html": "8305220c35675f824fa116d5750476db59d9381e3eff6bf6209ce400c0946a42",
+      "assets/index-CT10D5Rj.js": "f759aeb95ca065fc1f1bc73b6e080d79a5aebf9f8f30314d55ba70f0074849ea",
+      "assets/index-D3pVJUUR.css": "b6e636810c09f90fcfb7eeac79c4d482634153145b90123d6b785272fcb9a087"
+    },
+    "adminWeb": {
+      "index.html": "2ee6425b8e966814b46b19b04df54cb62f9dcd2421c8b002bede497d7694ee01",
+      "assets/index-DdqWsAxY.js": "0beb227e53a8ef59711d8bee58a26913483ea730d85fc2b03e1413b416529332",
+      "assets/index-BKLe8old.css": "a860b2d1c9f3fd4d57b0a78f51aeb8ec9ca81d5c2c878c58ca122a88fe07785d"
+    }
+  },
+  "deploymentProhibited": true
+}

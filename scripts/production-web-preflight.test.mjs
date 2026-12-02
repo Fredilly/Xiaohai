@@ -83,6 +83,7 @@ test('production web is a standalone Caddy deployment without staging DB, worker
   assert.match(caddy, /root \* \/srv\/admin/u);
   assert.match(caddy, /try_files \{path\} \/index\.html/u);
   assert.match(dockerfile, /ENV VITE_API_BASE_URL=""/u);
+  assert.match(dockerfile, /ENV VITE_PUBLIC_LAUNCH_READ_ONLY="true"/u);
   assert.match(dockerfile, /--filter '@xiaohai\/store-web\.\.\.' build/u);
   assert.match(dockerfile, /--filter '@xiaohai\/admin-web\.\.\.' build/u);
   assert.match(dockerfile, /COPY --from=builder \/workspace\/apps\/store-web\/dist \/srv\/store/u);

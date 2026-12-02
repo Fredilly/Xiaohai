@@ -13,6 +13,7 @@ import {
   getAnimationJob,
 } from '../../services/animation';
 import { consumerToken } from '../../services/consumer-session';
+import { isPublicAiCreationEnabled } from '../../config';
 
 const sleep = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -42,6 +43,7 @@ Page({
   pageClosed: false,
   visibleSession: '',
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     id: '',
     detail: null as AnimationDetail | null,
     loading: true,

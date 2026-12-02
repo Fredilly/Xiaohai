@@ -6,6 +6,10 @@ describe('M4 Home navigation', () => {
     expect(resolveHomeTargetUrl('story-create')).toBe('/pages/story-create/story-create');
     expect(resolveHomeTargetUrl('ai')).toBe('/pages/story-create/story-create');
   });
+  it('routes frozen release AI entry points to existing works, not creation', () => {
+    expect(resolveHomeTargetUrl('story-create', false)).toBe('/pages/story-works/story-works');
+    expect(resolveHomeTargetUrl('ai', false)).toBe('/pages/story-works/story-works');
+  });
 
   it('surfaces the existing Picture Book and Animation experiences', () => {
     expect(resolveHomeTargetUrl('picture-books')).toBe('/pages/picture-books/picture-books');

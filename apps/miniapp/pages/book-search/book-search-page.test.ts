@@ -5,6 +5,7 @@ import { createRental, randomId } from '../../services/rental';
 
 vi.mock('../../services/inventory', () => ({ searchInventory: vi.fn() }));
 vi.mock('../../services/rental', () => ({ createRental: vi.fn(), randomId: vi.fn() }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 vi.mock('../../services/consumer-session', () => ({
   consumerToken: vi.fn(),
   storedConsumerId: vi.fn(),

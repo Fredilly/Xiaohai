@@ -7,6 +7,7 @@ import { InventoryApiError, searchInventory } from '../../services/inventory';
 const mocks = vi.hoisted(() => ({ getProduct: vi.fn() }));
 vi.mock('../../services/commerce', () => ({ getProduct: mocks.getProduct, addCartItem: vi.fn() }));
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 vi.mock('../../services/inventory', () => ({
   InventoryApiError: class extends Error {
     constructor(

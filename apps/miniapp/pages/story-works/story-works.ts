@@ -1,12 +1,14 @@
 import type { StoryWork } from '@xiaohai/contracts/story';
 import { consumerToken } from '../../services/consumer-session';
 import { StoryApiError, listStoryWorks } from '../../services/story';
+import { isPublicAiCreationEnabled } from '../../config';
 
 Page({
   readSequence: 0,
   wasHidden: false,
   loadedSession: '',
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     loading: true,
     error: false,
     needsLogin: false,
@@ -79,6 +81,7 @@ Page({
   },
 
   createStory() {
+    if (!isPublicAiCreationEnabled()) return;
     void wx.navigateTo({ url: '/pages/story-create/story-create' });
   },
 

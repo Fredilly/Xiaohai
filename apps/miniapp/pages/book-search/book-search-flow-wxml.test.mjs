@@ -4,13 +4,16 @@ import { describe, expect, it } from 'vitest';
 const template = readFileSync(new URL('./book-search.wxml', import.meta.url), 'utf8');
 
 describe('Book-search fulfillment entry', () => {
-  it('directs available sale listings to the real product/cart/checkout flow', () => {
+  it('links available listings to products while distinguishing preview purchase from release read-only mode', () => {
     expect(template).toContain('bindtap="openProduct"');
     expect(template).toContain('wx:if="{{item.sellAvailable}}"');
     expect(template).toContain('data-product-id="{{item.product.id}}"');
     expect(template).toContain('data-store-id="{{item.store.id}}"');
     expect(template).toContain('data-sku-id="{{item.sku.id}}"');
-    expect(template).toContain('购买会带上这家门店的 SKU 和售价');
+    expect(template).toContain("{{transactionsEnabled ? '购买' : '查看商品'}}");
+    expect(template).toContain('购买会按该店的 SKU 和售价重新报价');
+    expect(template).toContain('在线购买与租借预约暂未开放');
+    expect(template).toContain('wx:if="{{transactionsEnabled && item.rentAvailable}}"');
     expect(template).not.toContain('showDeferredFlow');
   });
 

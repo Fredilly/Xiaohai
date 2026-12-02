@@ -2,6 +2,7 @@ import type { FulfillmentView } from '@xiaohai/contracts/fulfillment';
 import { cancelOrder, getOrder } from '../../services/commerce';
 import { getFulfillment } from '../../services/fulfillment';
 import { payOrder } from '../../services/payments';
+import { isPublicTransactionEnabled } from '../../config';
 import { consumerToken } from '../../services/consumer-session';
 
 Page({
@@ -12,6 +13,7 @@ Page({
   pageClosed: false,
   reloadAfterOperation: false,
   data: {
+    transactionsEnabled: isPublicTransactionEnabled(),
     order: null as Awaited<ReturnType<typeof getOrder>> | null,
     fulfillment: null as FulfillmentView | null,
     fulfillmentError: false,
@@ -175,6 +177,7 @@ Page({
 
   async pay() {
     if (
+      !isPublicTransactionEnabled() ||
       this.wasHidden ||
       this.pageClosed ||
       this.data.paying ||

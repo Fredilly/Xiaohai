@@ -47,7 +47,7 @@
     </view>
 
     <button
-      wx:if="{{order.status==='UNPAID'}}"
+      wx:if="{{transactionsEnabled && order.status==='UNPAID'}}"
       class="primary-btn"
       bindtap="pay"
       disabled="{{paying || cancellingOrder}}"

@@ -9,6 +9,7 @@ vi.mock('../../services/commerce', () => ({
   deleteCartItem: vi.fn(),
 }));
 vi.mock('../../services/consumer-session', () => ({ consumerToken: vi.fn() }));
+vi.mock('../../config', () => ({ isPublicTransactionEnabled: () => true }));
 
 type CartPage = {
   readSequence: number;

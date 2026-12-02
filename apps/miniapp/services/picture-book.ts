@@ -9,7 +9,7 @@ import type {
   PictureBookTextOperation,
   UpdatePictureBookCharacterRequest,
 } from '@xiaohai/contracts/picture-book';
-import { getApiBaseUrl } from '../config';
+import { getApiBaseUrl, isPublicAiCreationEnabled } from '../config';
 
 const token = consumerToken;
 
@@ -24,6 +24,7 @@ async function request<T>(
   method: 'GET' | 'POST' | 'PATCH' = 'GET',
   data?: object,
 ): Promise<T> {
+  if (method !== 'GET' && !isPublicAiCreationEnabled()) throw new PictureBookApiError(503);
   const sessionToken = token();
   const response = await new Promise<WechatMiniprogram.RequestSuccessCallbackResult>(
     (resolve, reject) =>

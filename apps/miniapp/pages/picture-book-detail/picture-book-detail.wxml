@@ -2,19 +2,36 @@
   <view wx:if="{{loading}}" class="state-card">正在加载绘本…</view>
   <view wx:elif="{{!detail}}" class="state-card"><text>{{error}}</text><button bindtap="load">重试</button></view>
   <block wx:else>
+    <view wx:if="{{!aiCreationEnabled}}" class="state-card">已保存绘本可以查看和预览；AI 制作与编辑暂未开放。</view>
     <view class="hero hero-soft"><text class="hero-title">{{detail.pictureBook.title}}</text><text>{{detail.pictureBook.status === 'READY' ? '已完成' : detail.pictureBook.status === 'ILLUSTRATING' ? '插画制作中' : detail.pictureBook.status === 'PLANNED' ? '等待插画' : '创作中'}}</text></view>
     <view wx:if="{{error}}" class="error-note">{{error}}</view>
     <button size="mini" disabled="{{busy || polling}}" bindtap="load">刷新绘本状态（不会重新生成）</button>
     <view class="section">
       <view class="section-head"><text class="section-title">角色设定</text><text class="section-note">{{detail.characters.length}} 个角色</text></view>
-      <view wx:for="{{detail.characters}}" wx:key="characterId" class="state-card character-card"><text>角色名</text><input value="{{item.name}}" data-index="{{index}}" data-field="name" disabled="{{item.locked}}" bindinput="editCharacterField" /><text>角色描述</text><textarea value="{{item.description}}" data-index="{{index}}" data-field="description" disabled="{{item.locked}}" bindinput="editCharacterField" /><text>固定视觉描述</text><textarea value="{{item.canonicalVisualPrompt}}" data-index="{{index}}" data-field="canonicalVisualPrompt" disabled="{{item.locked}}" bindinput="editCharacterField" /><button wx:if="{{!item.locked}}" size="mini" data-character-id="{{item.characterId}}" loading="{{busy}}" disabled="{{busy}}" bindtap="reference">生成/重生成参考图</button><view wx:for="{{references[item.characterId]}}" wx:for-item="revision" wx:key="id"><image wx:if="{{revision.status === 'READY' && revision.provider !== 'MOCK' && revision.playbackUrl}}" class="illustration-image" src="{{revision.playbackUrl}}" mode="widthFix" binderror="onImageError" /><text>{{revision.status === 'READY' ? revision.provider === 'MOCK' ? 'MOCK 参考图暂无可用显示资源' : '可用参考图' : revision.status === 'FAILED' ? '生成失败（' + (revision.errorCode || 'REFERENCE_GENERATION_FAILED') + '）' : revision.status === 'RUNNING' ? '生成中' : '排队中'}}</text><text wx:if="{{imageError}}" class="error-note">图片暂时无法显示，请重试。</text><button wx:if="{{revision.status === 'READY' && !item.locked}}" size="mini" data-character-id="{{item.characterId}}" data-revision-id="{{revision.id}}" bindtap="selectReference">{{item.referenceMediaAssetId === revision.mediaAssetId ? '已选择' : '选择此图'}}</button></view><text wx:if="{{item.locked}}" class="section-note">已确认并锁定</text><button wx:if="{{!item.locked}}" size="mini" data-index="{{index}}" loading="{{busy}}" disabled="{{busy}}" bindtap="saveCharacter">保存角色设定</button></view>
-      <button wx:if="{{detail.characters.length > 0 && !characterBibleConfirmed}}" class="primary-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="confirmCharacters">确认角色设定</button>
-      <button wx:if="{{characterBibleConfirmed}}" class="primary-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="reopenCharacters">重新编辑角色设定</button>
+      <view wx:for="{{detail.characters}}" wx:key="characterId" class="state-card character-card">
+        <text>角色名</text>
+        <input value="{{item.name}}" data-index="{{index}}" data-field="name" disabled="{{item.locked || !aiCreationEnabled}}" bindinput="editCharacterField" />
+        <text>角色描述</text>
+        <textarea value="{{item.description}}" data-index="{{index}}" data-field="description" disabled="{{item.locked || !aiCreationEnabled}}" bindinput="editCharacterField" />
+        <text>固定视觉描述</text>
+        <textarea value="{{item.canonicalVisualPrompt}}" data-index="{{index}}" data-field="canonicalVisualPrompt" disabled="{{item.locked || !aiCreationEnabled}}" bindinput="editCharacterField" />
+        <button wx:if="{{aiCreationEnabled && !item.locked}}" size="mini" data-character-id="{{item.characterId}}" loading="{{busy}}" disabled="{{busy}}" bindtap="reference">生成/重生成参考图</button>
+        <view wx:for="{{references[item.characterId]}}" wx:for-item="revision" wx:key="id">
+          <image wx:if="{{revision.status === 'READY' && revision.provider !== 'MOCK' && revision.playbackUrl}}" class="illustration-image" src="{{revision.playbackUrl}}" mode="widthFix" binderror="onImageError" />
+          <text>{{revision.status === 'READY' ? revision.provider === 'MOCK' ? 'MOCK 参考图暂无可用显示资源' : '可用参考图' : revision.status === 'FAILED' ? '生成失败（' + (revision.errorCode || 'REFERENCE_GENERATION_FAILED') + '）' : revision.status === 'RUNNING' ? '生成中' : '排队中'}}</text>
+          <text wx:if="{{imageError}}" class="error-note">图片暂时无法显示，请重试。</text>
+          <button wx:if="{{aiCreationEnabled && revision.status === 'READY' && !item.locked}}" size="mini" data-character-id="{{item.characterId}}" data-revision-id="{{revision.id}}" bindtap="selectReference">{{item.referenceMediaAssetId === revision.mediaAssetId ? '已选择' : '选择此图'}}</button>
+        </view>
+        <text wx:if="{{item.locked}}" class="section-note">已确认并锁定</text>
+        <button wx:if="{{aiCreationEnabled && !item.locked}}" size="mini" data-index="{{index}}" loading="{{busy}}" disabled="{{busy}}" bindtap="saveCharacter">保存角色设定</button>
+      </view>
+      <button wx:if="{{aiCreationEnabled && detail.characters.length > 0 && !characterBibleConfirmed}}" class="primary-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="confirmCharacters">确认角色设定</button>
+      <button wx:if="{{aiCreationEnabled && characterBibleConfirmed}}" class="primary-btn" loading="{{busy}}" disabled="{{busy}}" bindtap="reopenCharacters">重新编辑角色设定</button>
     </view>
     <view class="section">
       <view class="section-head"><text class="section-title">分页与整书预览</text><text class="section-note">{{detail.pages.length}} 页</text></view>
       <button wx:if="{{detail.pages.length > 0}}" class="primary-btn" bindtap="openPreview">打开只读整书预览</button>
-      <button wx:if="{{characterBibleConfirmed && detail.pages.length === 0}}" class="primary-btn" data-operation="STORYBOARD" loading="{{busy}}" disabled="{{busy || planNeedsReview}}" bindtap="generatePlan">生成分页分镜</button>
+      <button wx:if="{{aiCreationEnabled && characterBibleConfirmed && detail.pages.length === 0}}" class="primary-btn" data-operation="STORYBOARD" loading="{{busy}}" disabled="{{busy || planNeedsReview}}" bindtap="generatePlan">生成分页分镜</button>
       <view wx:if="{{detail.pages.length === 0 && detail.characters.length > 0 && !characterBibleConfirmed}}" class="state-card">请先保存并确认角色设定</view>
       <view wx:for="{{detail.pages}}" wx:key="id" class="page-card">
         <text wx:if="{{item.pageKind === 'COVER'}}" class="page-heading">封面</text>
@@ -33,8 +50,8 @@
             <text wx:if="{{revision.errorCode}}" class="error-note">插画生成失败，可重新尝试。</text>
           </view>
         </view>
-        <button wx:if="{{item.illustrations.length === 0}}" data-page-id="{{item.id}}" data-regenerate="false" disabled="{{busy}}" bindtap="illustrate">生成本页插画</button>
-        <button wx:else data-page-id="{{item.id}}" data-regenerate="true" disabled="{{busy || item.illustrations[item.illustrations.length - 1].status === 'QUEUED' || item.illustrations[item.illustrations.length - 1].status === 'RUNNING'}}" bindtap="illustrate">{{item.illustrations[item.illustrations.length - 1].status === 'FAILED' ? '重试本页插画' : '重新生成（保留历史）'}}</button>
+        <button wx:if="{{aiCreationEnabled && item.illustrations.length === 0}}" data-page-id="{{item.id}}" data-regenerate="false" disabled="{{busy}}" bindtap="illustrate">生成本页插画</button>
+        <button wx:elif="{{aiCreationEnabled}}" data-page-id="{{item.id}}" data-regenerate="true" disabled="{{busy || item.illustrations[item.illustrations.length - 1].status === 'QUEUED' || item.illustrations[item.illustrations.length - 1].status === 'RUNNING'}}" bindtap="illustrate">{{item.illustrations[item.illustrations.length - 1].status === 'FAILED' ? '重试本页插画' : '重新生成（保留历史）'}}</button>
       </view>
     </view>
   </block>

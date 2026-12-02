@@ -9,10 +9,12 @@ import {
   markPickupReady,
   verifyPickup,
 } from './fulfillment-api';
+import { launchFinancialWritesEnabled } from './launch-write-availability';
 
 type StaffFulfillment = Awaited<ReturnType<typeof loadFulfillment>>['items'][number];
 
 export function FulfillmentPanel({ token, storeId }: { token: string; storeId: string }) {
+  const fulfillmentActionsEnabled = launchFinancialWritesEnabled();
   const [items, setItems] = useState<StaffFulfillment[]>([]);
   const [zones, setZones] = useState<Awaited<ReturnType<typeof loadDeliveryZones>>['items']>([]);
   const [pickupCodes, setPickupCodes] = useState<Record<string, string>>({});
@@ -39,6 +41,7 @@ export function FulfillmentPanel({ token, storeId }: { token: string; storeId: s
   }, [refresh]);
 
   const run = async (orderId: string, action: () => Promise<FulfillmentView>) => {
+    if (!fulfillmentActionsEnabled) return;
     setBusy(orderId);
     try {
       await action();
@@ -96,6 +99,11 @@ export function FulfillmentPanel({ token, storeId }: { token: string; storeId: s
         当前门店由 M19 工作台统一选择。自提码只由顾客端显示；配送费来自当前门店配送区域配置，MANUAL
         adapter 代表人工同城配送。
       </p>
+      {!fulfillmentActionsEnabled && (
+        <p role="note">
+          首发正式版仅开放履约记录查询；自提准备、核销、配送出库和完成操作暂未开放。
+        </p>
+      )}
 
       <div className="data-table-scroll" role="region" aria-label="门店订单履约表格" tabIndex={0}>
         <table className="data-table">
@@ -124,46 +132,51 @@ export function FulfillmentPanel({ token, storeId }: { token: string; storeId: s
                 </td>
                 <td>
                   <div className="inline-actions">
-                    {item.method === 'PICKUP' && item.orderStatus === 'PAID' && (
-                      <button
-                        disabled={busy === item.orderId}
-                        onClick={() =>
-                          void run(item.orderId, () => markPickupReady(token, item.orderId))
-                        }
-                      >
-                        标记可取
-                      </button>
-                    )}
-                    {item.method === 'PICKUP' && item.orderStatus === 'PICKUP_READY' && (
-                      <>
-                        <input
-                          inputMode="numeric"
-                          maxLength={6}
-                          placeholder="6 位取货码"
-                          value={pickupCodes[item.orderId] ?? ''}
-                          onChange={(event) =>
-                            setPickupCodes((current) => ({
-                              ...current,
-                              [item.orderId]: event.target.value.replace(/\D/g, '').slice(0, 6),
-                            }))
-                          }
-                        />
+                    {fulfillmentActionsEnabled &&
+                      item.method === 'PICKUP' &&
+                      item.orderStatus === 'PAID' && (
                         <button
-                          disabled={
-                            busy === item.orderId ||
-                            !/^\d{6}$/.test(pickupCodes[item.orderId] ?? '')
-                          }
+                          disabled={busy === item.orderId}
                           onClick={() =>
-                            void run(item.orderId, () =>
-                              verifyPickup(token, item.orderId, pickupCodes[item.orderId] ?? ''),
-                            )
+                            void run(item.orderId, () => markPickupReady(token, item.orderId))
                           }
                         >
-                          核销
+                          标记可取
                         </button>
-                      </>
-                    )}
-                    {item.method === 'DELIVERY' &&
+                      )}
+                    {fulfillmentActionsEnabled &&
+                      item.method === 'PICKUP' &&
+                      item.orderStatus === 'PICKUP_READY' && (
+                        <>
+                          <input
+                            inputMode="numeric"
+                            maxLength={6}
+                            placeholder="6 位取货码"
+                            value={pickupCodes[item.orderId] ?? ''}
+                            onChange={(event) =>
+                              setPickupCodes((current) => ({
+                                ...current,
+                                [item.orderId]: event.target.value.replace(/\D/g, '').slice(0, 6),
+                              }))
+                            }
+                          />
+                          <button
+                            disabled={
+                              busy === item.orderId ||
+                              !/^\d{6}$/.test(pickupCodes[item.orderId] ?? '')
+                            }
+                            onClick={() =>
+                              void run(item.orderId, () =>
+                                verifyPickup(token, item.orderId, pickupCodes[item.orderId] ?? ''),
+                              )
+                            }
+                          >
+                            核销
+                          </button>
+                        </>
+                      )}
+                    {fulfillmentActionsEnabled &&
+                      item.method === 'DELIVERY' &&
                       item.orderStatus === 'PAID' &&
                       item.delivery?.status === 'PENDING' && (
                         <button
@@ -175,7 +188,8 @@ export function FulfillmentPanel({ token, storeId }: { token: string; storeId: s
                           确认出库配送
                         </button>
                       )}
-                    {item.method === 'DELIVERY' &&
+                    {fulfillmentActionsEnabled &&
+                      item.method === 'DELIVERY' &&
                       item.orderStatus === 'DELIVERING' &&
                       item.delivery?.status === 'DISPATCHED' && (
                         <button
