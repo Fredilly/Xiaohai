@@ -1,61 +1,56 @@
 # V1 首发交付候选 / First-release candidate
 
-状态：代码候选，等待 Fred 独立安全审核；未部署、未授权共享数据库写入。
+状态：实际代码 patch 已生成并完成离线组合验收，等待 Fred 独立安全审核。未部署、未操作共享数据库。
 
-精确基线：`origin/main@4fa45730376a8b2484b26addf1ec1f19ea2898ff`。业务实现审阅点为
-`5d701af3`，其中保留原始角色/门店实现提交
-`cd19b9ab81b9e451908713ad08c3095ea4efd2c6`，并合入远端同名分支已存在的首发写入冻结。
-当前 integration 分支不是发布包；以下切片必须以该 main 基线重新组合并由 Fred 审核。
+## 精确身份
+
+- 基线：`f52b306bb74bd7b91f38eb08b6cdc613bb2d518b`（远端 `main`）。
+- 来源：`8a19f5105b03c994b7617a9c5ffa62ec87b3cf84`（远端 `codex/local-release-integration`）。
+- 实际候选 patch：`docs/release-candidates/v1-f52-business-candidate.patch`。
+- patch SHA-256：`7f1c5cc4bb2426d814168107f027666c4db2170aaee94c1e030073a22bc84492`。
+- 规模：58 个文件，5257 行新增，224 行删除。
+
+候选不是 integration 分支整体 diff。它是在 detached `f52` worktree 中按业务边界组合后的实际代码差异，并已在第二个干净 `f52` worktree 通过 `git apply --check`。
 
 ## 纳入范围
 
-- 总部员工管理闭环：账号创建/启停/密码重置、角色创建与编辑、权限选择、员工角色分配、GLOBAL/REGION/FRANCHISEE/STORE 数据范围配置。
-- 服务端 RBAC 安全：总部 IAM 接口继续要求 `staff.manage + GLOBAL`；禁止修改自身角色或范围；受限管理员不能创建、分配、编辑、停用或重置高于自身权限上限的角色/账号；Role/Scope 使用 `updatedAt` 乐观锁和事务级 RBAC 锁，拒绝并发覆盖；非 GLOBAL 账号仅可组合明确允许的门店经营权限，未知权限默认按总部权限拒绝；所有成功修改写审计。
-- 双店组织前置：总部可通过既有 Store API 创建区域、创建直营门店、维护门店资料；东门/南门仍须由业务负责人提供准确代码、地址、坐标、营业配置并在获准环境中建档。
-- 日常经营候选：现有 integration 中的门店商品草稿与编辑、共享商品资料、门店独立售价、商品图片、首次库存建档、库存流水、东门美萍只读预检和南门逐件建档路径。
-- 已发现的必要体验修复：门店无权限模块给出明确拒绝说明；小程序动画未登录状态与网络错误分离。
+- 总部员工、角色、权限、门店组织管理闭环。
+- 服务端授权上限、自我提权防护、Role/Scope 乐观并发控制、事务锁和审计。
+- 门店首次库存建档、幂等重试、库存操作入口、美萍只读预检。
+- HQ/门店商品编辑并发保护。
+- 非图书商品的门店价格与库存公开读取，以及小程序商品、商城、门店详情展示和安全图片降级。
+- 与上述运行代码对应的 Contracts、API、Web、小程序测试。
 
-## 不纳入首发开放
+## 明确排除
 
-- 现制食品配方/自动扣料；食品批次写能力在独立开关、合规和真实验收完成前保持关闭。
-- 真实支付、付费 AI、会员中心以及产品中明确标记“暂未开放/即将开放”的能力。
-- 任何仅为实验、诊断、旧发布执行器或历史恢复操作服务的改动。
-- 未经逐项审核的整个 integration 分支；发布候选必须按上述业务边界审阅实际 diff，不以分支名称替代范围确认。
+- integration 的整个分支历史和发布/恢复工具。
+- 食品 `0044`–`0049` 迁移及食品锁、批次、物流、预留、结算和操作界面。
+- 支付、租借执行、佣金提现和 AI 新生成等暂缓写能力。
+- 生产/Staging 配置、密钥、私有 AppID 和验收证据。
 
-## 数据库边界
+## 数据库结论
 
-本次总部角色/门店页面补齐复用现有 `roles`、`permissions`、`role_permissions`、`staff_roles`、`staff_data_scopes`、`audit_logs`、`regions` 和 `stores`，不新增迁移。
+`f52` 的 migration journal 已包含：
 
-双店独立售价需要一项迁移，但 integration 中的
-`0043_store_sku_independent_prices.sql` 排在暂缓食品 `0042` 之后，**不得原样复制迁移序列**。
-基于上述 main（当前最后迁移为 `0041`）形成候选时，必须把已审阅的独立售价 SQL 重新生成为
-main 的下一号迁移及对应快照/日志，并在一次性数据库从 `0041` 验证；不得带入
-`0042_food_batch_ledger_foundation` 或 integration 的 `0044`–`0049` 食品迁移。
+- `0041_character_reference_import_provider`
+- `0042_food_batch_ledger_foundation`
+- `0043_store_sku_independent_prices`
 
-## 双店经营依赖核对
+本候选不新增、不重新编号、不生成也不执行任何迁移。此前关于把独立售价重新编号为 0042 的结论已撤销。候选 patch 不包含 `packages/db/migrations` 或 schema 文件。
 
-| 链路 | 候选能力 | 首发条件 |
-| --- | --- | --- |
-| 组织建档 | HQ 创建区域、直营门店并维护门店资料 | 业务方提供正式门店代码、地址、坐标和营业配置 |
-| 员工授权 | 账号、角色、权限目录、STORE Scope、审计、授权上限和并发冲突保护 | Fred 审核角色模板；现场仅按另行授权建号/授权 |
-| 共享商品 | HQ/门店草稿、分类/SKU、版本化编辑和发布 | 复用共享 Catalog，不复制两套商品主数据 |
-| 独立售价 | `store_catalog_metadata.store_price_minor`，按 Store+SKU 读取与编辑 | 必须先通过上述独立迁移及回填核对 |
-| 商品图片 | HQ/门店同一商品图库、类型/大小校验、公开只读图库 | 复用已批准 BOS 配置；不在候选中写入密钥 |
-| 库存 | 首次建档、收发调盘、幂等重放、不可变流水 | 东门可走美萍只读预检后获批导入；南门逐件建档 |
-| 小程序互通 | 门店价格、精确 SKU 库存、图库和门店详情读取 | 交易、支付、租借执行仍按首发冻结；只开放已批准读链路 |
+## 组合验收
 
-静态链路未发现需要新增数据库表的 IAM/门店组织缺口。独立售价迁移、BOS 生产配置、
-两店正式资料和账号分配属于发布/业务授权门禁，不应通过代码默认值代填。
+- `git apply --check`：PASS（干净 `f52` worktree）。
+- Contracts 定向测试：16/16 PASS。
+- API 定向测试：25/25 PASS。
+- Admin Web 定向测试：30/30 PASS。
+- Store Web 定向测试：31/31 PASS。
+- Mini Program 定向测试：68/68 PASS。
+- Contracts、API、Admin Web、Store Web、Mini Program typecheck：PASS。
+- Contracts、API、Admin Web、Store Web、Mini Program lint：PASS。
+- Contracts、API、Admin Web、Store Web production build 及 Mini Program 结构检查：PASS。
+- `git diff --check`：PASS。
 
-## 上线前门禁
+## 审核边界
 
-1. Fred 对精确候选提交和实际 diff 完成独立安全审核，CI 使用相同 SHA 全绿。
-2. 在隔离或明确获准环境中验证：总部角色 CRUD、授权上限、并发冲突、双向 Scope/权限冲突拒绝、自我提权拒绝、审计记录、东门/南门账号隔离。
-3. 共享 Staging 的门店/账号/角色/商品/库存/BOS 写入仍需单独操作授权；不得用代码测试代替真实业务验收。
-4. 生产发布、最终美萍切换、微信审核和支付/AI 费用操作继续按各自门禁执行。
-
-## Decisions Needed
-
-- 东门、南门正式门店代码、地址、坐标、营业时间、服务项目及岗位角色名称。
-- 首发角色模板的最终权限组合；系统只提供安全能力，不自动给任何现有账号新增权限。
-- Fred 需确认基于精确 main 基线生成的候选 patch、重新编号的独立售价迁移及 CI SHA；禁止直接发布 integration HEAD。
+Fred 只需审核精确 patch 及其 SHA，不应审核或发布整个 integration 分支。合入、CI、共享环境验收和发布仍需后续独立批准。

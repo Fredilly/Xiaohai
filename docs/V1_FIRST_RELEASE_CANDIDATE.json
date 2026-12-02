@@ -1,88 +1,42 @@
 {
-  "schemaVersion": 1,
-  "status": "REVIEW_REQUIRED",
+  "schemaVersion": 2,
+  "status": "FRED_REVIEW_REQUIRED",
   "base": {
-    "ref": "origin/main",
-    "commit": "4fa45730376a8b2484b26addf1ec1f19ea2898ff"
+    "ref": "refs/heads/main",
+    "commit": "f52b306bb74bd7b91f38eb08b6cdc613bb2d518b"
   },
-  "implementation": {
-    "branch": "codex/local-release-integration",
-    "commit": "5d701af3",
-    "preservedCoreCommit": "cd19b9ab81b9e451908713ad08c3095ea4efd2c6"
+  "source": {
+    "ref": "refs/heads/codex/local-release-integration",
+    "commit": "8a19f5105b03c994b7617a9c5ffa62ec87b3cf84"
   },
-  "requiredSecurityCommits": [
-    "758d02ca",
-    "f15b52d9",
-    "54dac6a0",
-    "eb5b9840",
-    "167a970f"
-  ],
-  "requiredBusinessCommits": [
-    "ca04fa1a",
-    "d731daac",
-    "8fc841f0",
-    "bd8607dd",
-    "80f451ef",
-    "94ab8576",
-    "81564d1e",
-    "55e13255",
-    "b18a493d",
-    "53c96c2a",
-    "760f412c",
-    "9775d57c",
-    "f20f7f3a",
-    "0ce043df",
-    "31233fd9",
-    "011f2ba8",
-    "ad6f31aa",
-    "9e948e0e",
-    "95399013",
-    "40017ac0",
-    "47ef7f0f",
-    "3fe10513",
-    "468937d5"
-  ],
-  "migration": {
-    "sourceEvidence": "packages/db/migrations/0043_store_sku_independent_prices.sql",
-    "releaseTag": "0042_store_sku_independent_prices",
-    "mustRegenerateSnapshotAndJournalFromBase": true,
-    "forbiddenTags": [
+  "patch": {
+    "path": "docs/release-candidates/v1-f52-business-candidate.patch",
+    "sha256": "7f1c5cc4bb2426d814168107f027666c4db2170aaee94c1e030073a22bc84492",
+    "lineCount": 7434,
+    "fileCount": 58,
+    "insertions": 5257,
+    "deletions": 224,
+    "applyCheck": "PASS"
+  },
+  "migrations": {
+    "baseJournalIncludes": [
+      "0041_character_reference_import_provider",
       "0042_food_batch_ledger_foundation",
-      "0044_food_lot_intake_and_classification",
-      "0045_food_quarantine_disposal",
-      "0046_food_fefo_reservations",
-      "0047_food_order_sales",
-      "0048_food_returns_and_transfers",
-      "0049_food_return_evidence_uniqueness"
-    ]
+      "0043_store_sku_independent_prices"
+    ],
+    "candidateChangesMigrations": false,
+    "forbidden": ["0044", "0045", "0046", "0047", "0048", "0049"]
   },
-  "deferredFeatureDefaults": {
-    "STORY_AI_ENABLED": "false",
-    "PICTURE_BOOK_AI_ENABLED": "false",
-    "ANIMATION_AI_ENABLED": "false",
-    "ANIMATION_VIDEO_ENABLED": "false",
-    "ANIMATION_COMPOSITION_ENABLED": "false",
-    "PICTURE_BOOK_IMAGE_ENABLED": "false",
-    "WECHAT_PAY_ENABLED": "false",
-    "FOOD_STOCK_WRITES_ENABLED": "false",
-    "FOOD_CHECKOUT_ENABLED": "false"
-  },
-  "requiredRuntimeMarkers": [
-    {
-      "file": "apps/api/src/server.ts",
-      "text": "registerPublicLaunchWriteFreeze(app, config.APP_ENV)"
-    },
-    {
-      "file": "apps/api/src/hq/staff-admin-service.ts",
-      "text": "DELEGATION_FORBIDDEN"
-    },
-    {
-      "file": "apps/api/src/hq/staff-admin-service.ts",
-      "text": "expectedUpdatedAt"
-    },
-    {
-      "file": "apps/miniapp/config.ts",
-      "text": "isPublicTransactionEnabled"
-    }
-  ]
+  "tests": {
+    "contracts": "16/16 PASS",
+    "api": "25/25 PASS",
+    "adminWeb": "30/30 PASS",
+    "storeWeb": "31/31 PASS",
+    "miniProgram": "68/68 PASS",
+    "typecheck": "PASS",
+    "lint": "PASS",
+    "productionBuild": "PASS",
+    "miniProgramStructure": "PASS",
+    "diffCheck": "PASS"
+  }
 }
