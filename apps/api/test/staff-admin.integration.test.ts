@@ -6,6 +6,7 @@ import {
   staffAdminAccountSchema,
   staffAdminListResponseSchema,
   staffAdminOkSchema,
+  staffAdminRoleSchema,
 } from '@xiaohai/contracts/staff-admin';
 import {
   auditLogs,
@@ -327,6 +328,23 @@ suite('M20 Staff administration PostgreSQL integration', () => {
     ).toBe(200);
 
     const storeId = await createStore();
+    const rejectedIncompatibleScope = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/data-scopes`,
+      headers: bearer(actor.token),
+      payload: { dataScopes: [{ type: 'STORE', id: storeId }] },
+    });
+    expect(rejectedIncompatibleScope.statusCode).toBe(409);
+    expect(errorCode(rejectedIncompatibleScope)).toBe('SCOPE_PERMISSION_CONFLICT');
+
+    const storeRole = await createRole(['stores.read']);
+    const assignedStoreRole = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
+      headers: bearer(actor.token),
+      payload: { roleIds: [storeRole.id] },
+    });
+    expect(assignedStoreRole.statusCode).toBe(200);
     const scoped = await app.inject({
       method: 'PUT',
       url: `/api/v1/staff/admin/accounts/${target.id}/data-scopes`,
@@ -427,6 +445,141 @@ suite('M20 Staff administration PostgreSQL integration', () => {
       headers: bearer(target.token),
     });
     expect(afterReenable.statusCode).toBe(401);
+
+    await app.close();
+  });
+
+  it('creates and edits roles while preventing scoped HQ privilege assignment in either order', async () => {
+    const app = makeApp();
+    const actor = await createStaff(['staff.read', 'staff.manage']);
+    const storeId = await createStore();
+    const target = await createStaff([], { type: 'STORE', id: storeId });
+    const storesReadId = await ensurePermission('stores.read');
+    const catalogEditId = await ensurePermission('catalog.edit');
+    const staffReadId = await ensurePermission('staff.read');
+    const roleKey = `STORE_OPERATOR_${randomUUID().slice(0, 8)}`;
+
+    const createdResponse = await app.inject({
+      method: 'POST',
+      url: '/api/v1/staff/admin/roles',
+      headers: bearer(actor.token),
+      payload: {
+        key: roleKey,
+        displayName: 'Store operator',
+        description: 'Scoped daily operations',
+        permissionIds: [storesReadId, catalogEditId],
+      },
+    });
+    expect(createdResponse.statusCode).toBe(201);
+    const created = staffAdminRoleSchema.parse(createdResponse.json());
+    expect(created).toMatchObject({ key: roleKey, displayName: 'Store operator' });
+    expect(created.permissions.map((permission) => permission.key).sort()).toEqual([
+      'catalog.edit',
+      'stores.read',
+    ]);
+
+    const assigned = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
+      headers: bearer(actor.token),
+      payload: { roleIds: [created.id] },
+    });
+    expect(assigned.statusCode).toBe(200);
+
+    const incompatibleRole = await createRole(['staff.read']);
+    const rejectedRoleFirst = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${target.id}/roles`,
+      headers: bearer(actor.token),
+      payload: { roleIds: [incompatibleRole.id] },
+    });
+    expect(rejectedRoleFirst.statusCode).toBe(409);
+    expect(errorCode(rejectedRoleFirst)).toBe('SCOPE_PERMISSION_CONFLICT');
+
+    const globalTarget = await createStaff(['staff.read']);
+    const rejectedScopeSecond = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/accounts/${globalTarget.id}/data-scopes`,
+      headers: bearer(actor.token),
+      payload: { dataScopes: [{ type: 'STORE', id: storeId }] },
+    });
+    expect(rejectedScopeSecond.statusCode).toBe(409);
+    expect(errorCode(rejectedScopeSecond)).toBe('SCOPE_PERMISSION_CONFLICT');
+
+    const rejectedRoleEdit = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/roles/${created.id}`,
+      headers: bearer(actor.token),
+      payload: {
+        displayName: 'Unsafe operator',
+        description: null,
+        permissionIds: [storesReadId, staffReadId],
+        expectedUpdatedAt: created.updatedAt,
+      },
+    });
+    expect(rejectedRoleEdit.statusCode).toBe(409);
+    expect(errorCode(rejectedRoleEdit)).toBe('SCOPE_PERMISSION_CONFLICT');
+
+    const updatedResponse = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/roles/${created.id}`,
+      headers: bearer(actor.token),
+      payload: {
+        displayName: 'Store catalog operator',
+        description: null,
+        permissionIds: [catalogEditId],
+        expectedUpdatedAt: created.updatedAt,
+      },
+    });
+    expect(updatedResponse.statusCode).toBe(200);
+    expect(staffAdminRoleSchema.parse(updatedResponse.json())).toMatchObject({
+      id: created.id,
+      displayName: 'Store catalog operator',
+      description: null,
+    });
+
+    const staleRoleEdit = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/roles/${created.id}`,
+      headers: bearer(actor.token),
+      payload: {
+        displayName: 'Stale overwrite',
+        description: null,
+        permissionIds: [catalogEditId],
+        expectedUpdatedAt: '2000-01-01T00:00:00.000Z',
+      },
+    });
+    expect(staleRoleEdit.statusCode).toBe(409);
+    expect(errorCode(staleRoleEdit)).toBe('CONFLICT');
+
+    const [actorRole] = await database!.db
+      .select({ updatedAt: roles.updatedAt })
+      .from(roles)
+      .where(eq(roles.id, actor.roleId))
+      .limit(1);
+    expect(actorRole).toBeDefined();
+    const selfRoleEdit = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/staff/admin/roles/${actor.roleId}`,
+      headers: bearer(actor.token),
+      payload: {
+        displayName: 'Cannot edit own role',
+        description: null,
+        permissionIds: [staffReadId],
+        expectedUpdatedAt: actorRole!.updatedAt.toISOString(),
+      },
+    });
+    expect(selfRoleEdit.statusCode).toBe(409);
+    expect(errorCode(selfRoleEdit)).toBe('SELF_LOCKOUT');
+
+    const roleAuditRows = await database!.db
+      .select({ actionKey: auditLogs.actionKey, resourceId: auditLogs.resourceId })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, created.id));
+    expect(roleAuditRows.map((row) => row.actionKey).sort()).toEqual([
+      'staff.role.create',
+      'staff.role.update',
+    ]);
 
     await app.close();
   });

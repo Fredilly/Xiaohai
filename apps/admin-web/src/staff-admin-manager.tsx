@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   createStaffAccount,
+  createStaffRole,
   loadStaffAccount,
   loadStaffAccounts,
   loadStaffPermissions,
@@ -9,6 +10,7 @@ import {
   replaceStaffRoles,
   resetStaffPassword,
   setStaffEnabled,
+  updateStaffRole,
 } from './staff-admin-api';
 import { loadHqStores } from './hq-operations-api';
 
@@ -33,6 +35,7 @@ export function StaffAdminManager({
   const [detail, setDetail] = useState<StaffDetail | null>(null);
   const [status, setStatus] = useState('');
   const [scopeStatus, setScopeStatus] = useState('');
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [manageableStores, setManageableStores] = useState<Array<{ id: string; name: string }>>([]);
 
   const refresh = async (filters: { q?: string; enabled?: boolean } = {}) => {
@@ -177,14 +180,17 @@ export function StaffAdminManager({
     if (!detail) return;
     try {
       const form = new FormData(event.currentTarget);
-      const isStoreAccount = detail.roles.some((role) => role.key === 'PR157_STORE_ACCOUNT');
-      const dataScopes: StaffScope[] = isStoreAccount
-        ? form
-            .getAll('storeId')
-            .filter((id): id is string => typeof id === 'string')
-            .map((id) => ({ type: 'STORE', id }))
-        : parseScopes(text(form, 'dataScopes'));
-      if (isStoreAccount && !dataScopes.length) {
+      const scopeMode = text(form, 'scopeMode');
+      const dataScopes: StaffScope[] =
+        scopeMode === 'GLOBAL'
+          ? [{ type: 'GLOBAL', id: null }]
+          : scopeMode === 'STORE'
+            ? form
+                .getAll('storeId')
+                .filter((id): id is string => typeof id === 'string')
+                .map((id) => ({ type: 'STORE', id }))
+            : parseScopes(text(form, 'dataScopes'));
+      if (scopeMode === 'STORE' && !dataScopes.length) {
         throw new Error('请至少选择一家门店');
       }
       setScopeStatus('正在更新授权范围…');
@@ -197,6 +203,46 @@ export function StaffAdminManager({
       const message = error instanceof Error ? error.message : '请求失败';
       setScopeStatus(`授权范围更新失败：${message}`);
       setStatus('授权范围更新失败，请检查员工详情中的提示。');
+    }
+  }
+
+  async function createRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    try {
+      setStatus('正在创建角色…');
+      const created = await createStaffRole(token, {
+        key: text(data, 'key'),
+        displayName: text(data, 'displayName'),
+        description: nullableText(data, 'description'),
+        permissionIds: selectedIds(data, 'permissionId'),
+      });
+      form.reset();
+      await refresh();
+      setEditingRoleId(created.id);
+      setStatus(`角色 ${created.displayName} 已创建。`);
+    } catch (error) {
+      setStatus(error instanceof Error ? `角色创建失败：${error.message}` : '角色创建失败');
+    }
+  }
+
+  async function saveRole(event: FormEvent<HTMLFormElement>, roleId: string) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      setStatus('正在更新角色权限…');
+      const updated = await updateStaffRole(token, roleId, {
+        displayName: text(data, 'displayName'),
+        description: nullableText(data, 'description'),
+        permissionIds: selectedIds(data, 'permissionId'),
+        expectedUpdatedAt: text(data, 'expectedUpdatedAt'),
+      });
+      await refresh();
+      setEditingRoleId(updated.id);
+      setStatus(`角色 ${updated.displayName} 已更新。`);
+    } catch (error) {
+      setStatus(error instanceof Error ? `角色更新失败：${error.message}` : '角色更新失败');
     }
   }
 
@@ -341,48 +387,79 @@ export function StaffAdminManager({
                 className="ops-form"
                 onSubmit={(event) => void saveScopes(event)}
               >
-                {detail.roles.some((role) => role.key === 'PR157_STORE_ACCOUNT') ? (
-                  <fieldset>
-                    <legend>选择店铺账号可以管理的门店</legend>
-                    <p className="muted">勾选后点击保存；无需填写门店编号。仅总部可修改。</p>
-                    {manageableStores.map((store) => (
-                      <label key={store.id}>
-                        <input
-                          type="checkbox"
-                          name="storeId"
-                          value={store.id}
-                          defaultChecked={detail.dataScopes.some(
-                            (scope) => scope.type === 'STORE' && scope.id === store.id,
-                          )}
-                          disabled={detail.id === currentStaffId}
-                        />
-                        {store.name}
-                      </label>
-                    ))}
-                    {!manageableStores.length && <p>暂无可选择的门店，请刷新后重试。</p>}
-                  </fieldset>
-                ) : (
+                <fieldset>
+                  <legend>授权范围类型</legend>
                   <label>
-                    高级授权范围（每行一个）
-                    <textarea
-                      name="dataScopes"
-                      defaultValue={scopeLines(detail.dataScopes)}
+                    <input
+                      type="radio"
+                      name="scopeMode"
+                      value="GLOBAL"
+                      defaultChecked={detail.dataScopes.some((scope) => scope.type === 'GLOBAL')}
                       disabled={detail.id === currentStaffId}
-                      placeholder={'GLOBAL\nSTORE:00000000-0000-4000-8000-000000000000'}
                     />
-                    <small>总部或特殊角色使用。GLOBAL 单独填写；其他范围需要有效编号。</small>
+                    总部全局范围（仅用于总部岗位）
                   </label>
-                )}
+                  <label>
+                    <input
+                      type="radio"
+                      name="scopeMode"
+                      value="STORE"
+                      defaultChecked={
+                        detail.dataScopes.length === 0 ||
+                        detail.dataScopes.every((scope) => scope.type === 'STORE')
+                      }
+                      disabled={detail.id === currentStaffId}
+                    />
+                    指定门店范围
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="scopeMode"
+                      value="ADVANCED"
+                      defaultChecked={detail.dataScopes.some(
+                        (scope) => scope.type === 'REGION' || scope.type === 'FRANCHISEE',
+                      )}
+                      disabled={detail.id === currentStaffId}
+                    />
+                    区域 / 加盟商高级范围
+                  </label>
+                </fieldset>
+                <fieldset>
+                  <legend>指定门店</legend>
+                  <p className="muted">
+                    门店岗位只能勾选获授权门店；服务端会拒绝总部权限与门店范围混用。
+                  </p>
+                  {manageableStores.map((store) => (
+                    <label key={store.id}>
+                      <input
+                        type="checkbox"
+                        name="storeId"
+                        value={store.id}
+                        defaultChecked={detail.dataScopes.some(
+                          (scope) => scope.type === 'STORE' && scope.id === store.id,
+                        )}
+                        disabled={detail.id === currentStaffId}
+                      />
+                      {store.name}
+                    </label>
+                  ))}
+                  {!manageableStores.length && <p>暂无可选择的门店，请刷新后重试。</p>}
+                </fieldset>
+                <label>
+                  区域 / 加盟商高级范围（每行一个）
+                  <textarea
+                    name="dataScopes"
+                    defaultValue={scopeLines(
+                      detail.dataScopes.filter((scope) => scope.type !== 'GLOBAL'),
+                    )}
+                    disabled={detail.id === currentStaffId}
+                    placeholder={'REGION:00000000-0000-4000-8000-000000000000'}
+                  />
+                  <small>仅在选择高级范围时读取；不得填写 GLOBAL 或 STORE。</small>
+                </label>
                 {scopeStatus && <p role="status">{scopeStatus}</p>}
-                <button
-                  disabled={
-                    detail.id === currentStaffId ||
-                    (detail.roles.some((role) => role.key === 'PR157_STORE_ACCOUNT') &&
-                      !manageableStores.length)
-                  }
-                >
-                  保存授权范围
-                </button>
+                <button disabled={detail.id === currentStaffId}>保存授权范围</button>
               </form>
             </>
           )}
@@ -391,6 +468,31 @@ export function StaffAdminManager({
 
       <section className="panel">
         <h3>角色与权限</h3>
+        {canManage && (
+          <form className="ops-form" onSubmit={(event) => void createRole(event)}>
+            <h4>创建角色</h4>
+            <label>
+              角色标识
+              <input
+                name="key"
+                required
+                minLength={2}
+                maxLength={80}
+                pattern="[A-Za-z0-9][A-Za-z0-9._-]*"
+              />
+            </label>
+            <label>
+              显示名称
+              <input name="displayName" required maxLength={120} />
+            </label>
+            <label>
+              说明
+              <textarea name="description" maxLength={500} />
+            </label>
+            <PermissionPicker permissions={permissions} selected={new Set()} />
+            <button>创建角色</button>
+          </form>
+        )}
         <div className="module-grid">
           {roles.map((role) => (
             <div className="empty-state" key={role.id}>
@@ -404,6 +506,43 @@ export function StaffAdminManager({
                   .map((permission) => permission.displayName || permission.key)
                   .join(' · ') || '无权限'}
               </small>
+              {canManage && (
+                <button
+                  disabled={staff
+                    .find((account) => account.id === currentStaffId)
+                    ?.roles.some((assigned) => assigned.id === role.id)}
+                  onClick={() => setEditingRoleId(editingRoleId === role.id ? null : role.id)}
+                >
+                  {editingRoleId === role.id ? '取消编辑' : '编辑角色'}
+                </button>
+              )}
+              {editingRoleId === role.id && (
+                <form className="ops-form" onSubmit={(event) => void saveRole(event, role.id)}>
+                  <input type="hidden" name="expectedUpdatedAt" value={role.updatedAt} />
+                  <label>
+                    显示名称
+                    <input
+                      name="displayName"
+                      required
+                      maxLength={120}
+                      defaultValue={role.displayName}
+                    />
+                  </label>
+                  <label>
+                    说明
+                    <textarea
+                      name="description"
+                      maxLength={500}
+                      defaultValue={role.description ?? ''}
+                    />
+                  </label>
+                  <PermissionPicker
+                    permissions={permissions}
+                    selected={new Set(role.permissions.map((permission) => permission.id))}
+                  />
+                  <button>保存角色与权限</button>
+                </form>
+              )}
             </div>
           ))}
         </div>
@@ -420,6 +559,39 @@ export function StaffAdminManager({
 function text(data: FormData, field: string) {
   const value = data.get(field);
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function nullableText(data: FormData, field: string) {
+  return text(data, field) || null;
+}
+
+function selectedIds(data: FormData, field: string) {
+  return data.getAll(field).filter((value): value is string => typeof value === 'string');
+}
+
+function PermissionPicker({
+  permissions,
+  selected,
+}: {
+  permissions: PermissionList['items'];
+  selected: Set<string>;
+}) {
+  return (
+    <fieldset>
+      <legend>权限选择</legend>
+      {permissions.map((permission) => (
+        <label key={permission.id}>
+          <input
+            type="checkbox"
+            name="permissionId"
+            value={permission.id}
+            defaultChecked={selected.has(permission.id)}
+          />
+          {permission.displayName || permission.key} ({permission.key})
+        </label>
+      ))}
+    </fieldset>
+  );
 }
 
 function formatScopes(scopes: StaffDetail['dataScopes']) {
@@ -448,9 +620,9 @@ function parseScopes(raw: string): StaffScope[] {
       if (separator <= 0) throw new Error(`无效 Scope：${line}`);
       const type = line.slice(0, separator);
       const id = line.slice(separator + 1);
-      if (!['REGION', 'FRANCHISEE', 'STORE'].includes(type) || !id) {
+      if (!['REGION', 'FRANCHISEE'].includes(type) || !id) {
         throw new Error(`无效 Scope：${line}`);
       }
-      return { type: type as 'REGION' | 'FRANCHISEE' | 'STORE', id };
+      return { type: type as 'REGION' | 'FRANCHISEE', id };
     });
 }

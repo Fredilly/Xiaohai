@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createHqPurchaseOrder,
+  createHqRegion,
+  createHqStore,
   createHqSupplier,
   loadHqFulfillment,
   loadHqInventory,
   loadHqRentals,
+  updateHqStore,
 } from './hq-operations-api';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -117,5 +120,85 @@ describe('M20 HQ operations adapter', () => {
       storeId,
       items: [{ skuId, quantity: 2, unitCostMinor: 1200 }],
     });
+  });
+
+  it('uses protected organization endpoints for region and store maintenance', async () => {
+    const regionId = '77777777-7777-4777-8777-777777777777';
+    const storeId = '88888888-8888-4888-8888-888888888888';
+    const region = {
+      id: regionId,
+      code: 'CD',
+      name: '成都',
+      countryCode: 'CN',
+      countryName: '中国',
+      operationalStatus: 'ACTIVE',
+      displayOrder: 0,
+    };
+    const store = {
+      id: storeId,
+      code: 'EAST',
+      name: '东门店',
+      region,
+      franchisee: null,
+      countryCode: 'CN',
+      countryName: '中国',
+      city: '成都',
+      timezone: 'Asia/Shanghai',
+      addressLine: '测试地址',
+      latitude: 30.6,
+      longitude: 104.1,
+      phone: null,
+      openingHoursText: null,
+      services: ['BOOKS'],
+      distanceKm: null,
+      operationalStatus: 'ACTIVE',
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue(region) })
+      .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue(store) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ ...store, name: '东门旗舰店' }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createHqRegion('staff-token', {
+      code: 'CD',
+      name: '成都',
+      countryCode: 'CN',
+      countryName: '中国',
+      operationalStatus: 'ACTIVE',
+      displayOrder: 0,
+    });
+    await createHqStore('staff-token', {
+      code: 'EAST',
+      name: '东门店',
+      regionId,
+      franchiseeId: null,
+      countryCode: 'CN',
+      countryName: '中国',
+      city: '成都',
+      timezone: 'Asia/Shanghai',
+      addressLine: '测试地址',
+      latitude: 30.6,
+      longitude: 104.1,
+      phone: null,
+      openingHoursText: null,
+      services: ['BOOKS'],
+      operationalStatus: 'ACTIVE',
+    });
+    await updateHqStore('staff-token', storeId, { name: '东门旗舰店' });
+
+    expect((fetchMock.mock.calls[0] as [string, RequestInit])[0]).toContain(
+      '/api/v1/staff/stores/regions',
+    );
+    expect((fetchMock.mock.calls[0] as [string, RequestInit])[1].method).toBe('POST');
+    expect((fetchMock.mock.calls[1] as [string, RequestInit])[0]).toContain('/api/v1/staff/stores');
+    expect((fetchMock.mock.calls[1] as [string, RequestInit])[1].method).toBe('POST');
+    expect((fetchMock.mock.calls[2] as [string, RequestInit])[0]).toContain(
+      `/api/v1/staff/stores/${storeId}`,
+    );
+    expect((fetchMock.mock.calls[2] as [string, RequestInit])[1].method).toBe('PATCH');
   });
 });
