@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "status": "REVIEW_REQUIRED",
+  "base": {
+    "ref": "origin/main",
+    "commit": "4fa45730376a8b2484b26addf1ec1f19ea2898ff"
+  },
+  "implementation": {
+    "branch": "codex/local-release-integration",
+    "commit": "758d02ca",
+    "preservedCoreCommit": "cd19b9ab81b9e451908713ad08c3095ea4efd2c6"
+  },
+  "requiredSecurityCommits": [
+    "758d02ca",
+    "f15b52d9",
+    "54dac6a0",
+    "eb5b9840",
+    "167a970f"
+  ],
+  "requiredBusinessCommits": [
+    "ca04fa1a",
+    "d731daac",
+    "8fc841f0",
+    "bd8607dd",
+    "80f451ef",
+    "94ab8576",
+    "81564d1e",
+    "55e13255",
+    "b18a493d",
+    "53c96c2a",
+    "760f412c",
+    "9775d57c",
+    "f20f7f3a",
+    "0ce043df",
+    "31233fd9"
+  ],
+  "migration": {
+    "sourceEvidence": "packages/db/migrations/0043_store_sku_independent_prices.sql",
+    "releaseTag": "0042_store_sku_independent_prices",
+    "mustRegenerateSnapshotAndJournalFromBase": true,
+    "forbiddenTags": [
+      "0042_food_batch_ledger_foundation",
+      "0044_food_lot_intake_and_classification",
+      "0045_food_quarantine_disposal",
+      "0046_food_fefo_reservations",
+      "0047_food_order_sales",
+      "0048_food_returns_and_transfers",
+      "0049_food_return_evidence_uniqueness"
+    ]
+  },
+  "deferredFeatureDefaults": {
+    "STORY_AI_ENABLED": "false",
+    "PICTURE_BOOK_AI_ENABLED": "false",
+    "ANIMATION_AI_ENABLED": "false",
+    "ANIMATION_VIDEO_ENABLED": "false",
+    "ANIMATION_COMPOSITION_ENABLED": "false",
+    "PICTURE_BOOK_IMAGE_ENABLED": "false",
+    "WECHAT_PAY_ENABLED": "false",
+    "FOOD_STOCK_WRITES_ENABLED": "false",
+    "FOOD_CHECKOUT_ENABLED": "false"
+  },
+  "requiredRuntimeMarkers": [
+    {
+      "file": "apps/api/src/server.ts",
+      "text": "registerPublicLaunchWriteFreeze(app, config.APP_ENV)"
+    },
+    {
+      "file": "apps/api/src/hq/staff-admin-service.ts",
+      "text": "DELEGATION_FORBIDDEN"
+    },
+    {
+      "file": "apps/api/src/hq/staff-admin-service.ts",
+      "text": "expectedUpdatedAt"
+    },
+    {
+      "file": "apps/miniapp/config.ts",
+      "text": "isPublicTransactionEnabled"
+    }
+  ]
+}
