@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "status": "PREPARED_NOT_RELEASE_AUTHORIZED",
+  "baseCommit": "f52b306bb74bd7b91f38eb08b6cdc613bb2d518b",
+  "deliveryCommit": "a65359dfc29007230032ea86e6a492509746adb1",
+  "candidateTree": "e0fde3d1aa0bc4135a346b16858baabe00ef0771",
+  "patch": {
+    "path": "docs/release-candidates/v1-f52-business-candidate-r2.patch",
+    "sha256": "b68f9648394d2a9d7befd05077fb05ff7e9770de72eab3dfde07e9542d9aa459"
+  },
+  "diff": {
+    "files": 62,
+    "insertions": 5726,
+    "deletions": 270
+  },
+  "inputs": {
+    "pnpmLockSha256": "47370f7d63cb7d7e60b1d31ba2015e61ab41b9893eb9abb0d6b3c7f0f9023474",
+    "miniappConfigSha256": "161fc4824e3a473dbb13a29fd70f39d722aa12c8ce51e5ad6f18e85f78acee47",
+    "miniappAppJsonSha256": "b5491bb13fc3ed9e913127effd889fe36f2f34c484e6c546c21b8ae2a2d7712f"
+  },
+  "database": {
+    "schemaChanged": false,
+    "migrationsIncluded": [],
+    "existingJournalThrough": "0043",
+    "excludedMigrationRange": "0044-0049"
+  },
+  "formalCi": {
+    "actualCodeCommit": null,
+    "status": "NOT_RUN",
+    "reason": "An actual-code commit/PR with the exact candidate tree requires authorization. The a65359df documentation/integration run is not candidate CI."
+  },
+  "artifacts": {
+    "apiImage": null,
+    "workerImage": null,
+    "storeWeb": null,
+    "hqWeb": null,
+    "miniappVersion": null
+  },
+  "releaseAuthorized": false,
+  "productionReady": false
+}
