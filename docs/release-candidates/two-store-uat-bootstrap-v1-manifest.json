@@ -1,10 +1,11 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "status": "PREPARED_TESTED_NOT_LIVE_AUTHORIZED",
   "designApprovalCommentId": 7367127301,
+  "securityReviewCommentId": 7372333552,
   "implementation": {
     "path": "apps/api/src/operations/two-store-uat-bootstrap.ts",
-    "sha256": "6022019067d685f8715b4668a3a1ed39cc8062db5a1727f46b8c15b8aff1ed8d",
+    "sha256": "8ab5365b5ef4c3780832393e799c3e63fdc886f53a913d4773f5470a60c5556e",
     "packageCommand": "pnpm --filter @xiaohai/api uat:two-store-bootstrap",
     "roleKey": "UAT_TWO_STORE_OPERATOR_V1",
     "permissionKeys": [
@@ -19,45 +20,84 @@
       "roleCount": 1,
       "accountCount": 2,
       "scope": "one STORE scope per account",
-      "globalForStoreAccounts": false
+      "globalForStoreAccounts": false,
+      "thirdAdministrator": false
     }
+  },
+  "trustedAuthorization": {
+    "format": "canonical base64url JSON plus HMAC-SHA-256",
+    "minimumKeyBytes": 32,
+    "fixedApprovalRepository": "Fredilly/Xiaohai",
+    "fixedApprovalIssueNumber": 208,
+    "fixedApprovalOwnerLogin": "Fredilly",
+    "binds": [
+      "approval comment and grant epoch",
+      "execution ID and actor Staff UUID",
+      "Staging database name and SSH host-key identity",
+      "not-before and provision deadline within 24 hours of approval",
+      "exact East/South Store UUID, code, name, region, franchisee and createdAt",
+      "exact East/South synthetic login identifiers"
+    ],
+    "secretsNeverPrinted": true
   },
   "cleanup": {
     "sameImplementation": true,
-    "action": "RETIRE",
+    "automaticAtDeadline": true,
+    "automaticOnRunnerFailureOrSignal": true,
+    "retireAllowedAfterExpiry": true,
+    "emergencyAction": "EMERGENCY_RETIRE",
+    "emergencyScope": "only the two exact account UUIDs with matching original signed authorization and provision audit",
     "deletesAccountsOrAudit": false,
     "disablesAccounts": true,
     "rotatesSessionVersion": true,
-    "validatesExactRolePermissionScopeAndStoreBinding": true
+    "normalRetireValidatesCurrentRolePermissionScopeAndStoreBinding": true,
+    "emergencyRetireToleratesActorRevocationOrBindingDrift": true,
+    "provisionAuditBinding": [
+      "account UUID and login",
+      "approval comment",
+      "authorization digest",
+      "execution ID and original actor UUID",
+      "Store UUID and EAST/SOUTH label"
+    ]
   },
   "guards": {
     "stagingOnly": true,
     "loopbackDatabaseTunnelRequired": true,
+    "signedSshHostKeyIdentityRequired": true,
     "expectedDatabaseNameRequired": true,
-    "freshApprovalCommentIdRequired": true,
-    "executionIdRequired": true,
-    "actorMustBeEnabledGlobalStaffManager": true,
+    "trustedApprovalSignatureRequired": true,
+    "provisionWindowRequired": true,
+    "actorMustBeEnabledGlobalStaffManagerForProvisionAndNormalRetire": true,
     "sharedRbacAdvisoryLock": true,
     "separateBootstrapAdvisoryLock": true,
     "existingRoleOrAccountConflictStops": true,
-    "activeDistinctStoreIdsRequired": true,
+    "exactSyntheticStoreIdentityRequired": true,
     "passwordsReadFromEnvironmentAndNeverPrinted": true
   },
   "isolatedValidation": {
     "testPath": "apps/api/test/two-store-uat-bootstrap.integration.test.ts",
-    "testSha256": "fbccd24c100a349291e86d67adf58914a52fbe6b28a4ad121e0717336fc349db",
-    "postgresImage": "postgres:16-alpine",
-    "postgresImageId": "sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab",
+    "testSha256": "5f5e133a5dc55eac9f742b6212dcecb8d193bcd5139991ea27dd0c6b19ab70ba",
     "databaseBinding": "127.0.0.1 ephemeral port",
-    "databaseStorage": "tmpfs",
+    "databaseStorage": "temporary local container and random owned child database",
     "result": "PASS",
-    "testsPassed": 3,
+    "targetedCases": 7,
+    "testsPassed": 7,
     "testsFailed": 0,
+    "temporaryContainerRequired": true,
     "temporaryContainerRemoved": true
   },
   "liveExecution": {
     "authorized": false,
     "performed": false,
-    "requiredNext": "Fred reviews the exact implementation SHA and Owner authorizes exact store UUIDs, actor UUID, login identifiers, approval comment, maintenance/UAT window, provision action, bounded UAT, and RETIRE cleanup."
+    "requiredInputs": [
+      "Owner-signed authorization payload and HMAC supplied out of band",
+      "fresh approval comment and grant epoch",
+      "exact Store identities read-only verified before signing",
+      "GLOBAL staff.manage actor UUID",
+      "stable SSH host-key SHA-256 identity and loopback database tunnel",
+      "two new synthetic login identifiers and runtime-only passwords",
+      "not-before and deadline no later than 24 hours after approval"
+    ],
+    "requiredCleanup": "keep the PROVISION process alive through the bounded window; it automatically emergency-retires on deadline/failure/SIGINT/SIGTERM; preserve returned account UUIDs and the same signed authorization for independent RETIRE or EMERGENCY_RETIRE after expiry"
   }
 }

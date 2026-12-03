@@ -1,3 +1,4 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   auditLogs,
@@ -27,6 +28,37 @@ export const TWO_STORE_UAT_PERMISSION_KEYS = [
   'stores.read',
 ] as const;
 
+export type TwoStoreUatAction = 'PROVISION' | 'RETIRE' | 'EMERGENCY_RETIRE';
+
+type ApprovedStoreIdentity = {
+  id: string;
+  code: string;
+  name: string;
+  regionId: string;
+  franchiseeId: string | null;
+  createdAt: string;
+};
+
+type TwoStoreUatAuthorization = {
+  schemaVersion: 1;
+  approvalRepository: 'Fredilly/Xiaohai';
+  approvalIssueNumber: 208;
+  approvalOwnerLogin: 'Fredilly';
+  approvalCommentId: string;
+  approvalGrantedAtEpochSeconds: number;
+  executionId: string;
+  environment: 'staging';
+  databaseName: string;
+  tunnelIdentity: string;
+  notBeforeEpochSeconds: number;
+  provisionDeadlineEpochSeconds: number;
+  actorStaffAccountId: string;
+  eastStore: ApprovedStoreIdentity;
+  southStore: ApprovedStoreIdentity;
+  eastLoginIdentifier: string;
+  southLoginIdentifier: string;
+};
+
 export type TwoStoreUatInput = {
   approvalCommentId: string;
   executionId: string;
@@ -35,6 +67,16 @@ export type TwoStoreUatInput = {
   southStoreId: string;
   eastLoginIdentifier: string;
   southLoginIdentifier: string;
+  authorizationDigest: string;
+  approvalGrantedAtEpochSeconds: number;
+  notBeforeEpochSeconds: number;
+  provisionDeadlineEpochSeconds: number;
+  databaseName: string;
+  tunnelIdentity: string;
+  eastStoreIdentity: ApprovedStoreIdentity;
+  southStoreIdentity: ApprovedStoreIdentity;
+  eastAccountId?: string;
+  southAccountId?: string;
   eastPassword?: string;
   southPassword?: string;
 };
@@ -43,11 +85,13 @@ type AccountTarget = {
   storeId: string;
   loginIdentifier: string;
   password?: string;
+  accountId?: string;
+  identity: ApprovedStoreIdentity;
   label: 'EAST' | 'SOUTH';
 };
 
 export type TwoStoreUatResult = {
-  action: 'PROVISION' | 'RETIRE';
+  action: TwoStoreUatAction;
   executionId: string;
   approvalCommentId: string;
   roleKey: typeof TWO_STORE_UAT_ROLE_KEY;
@@ -66,24 +110,35 @@ const loginPrefix = /^uat\.(east|south)\.[a-z0-9._-]+$/;
 
 export function readTwoStoreUatInput(
   env: NodeJS.ProcessEnv,
-  action: 'PROVISION' | 'RETIRE',
+  action: TwoStoreUatAction,
+  nowEpochSeconds = Math.floor(Date.now() / 1000),
 ): TwoStoreUatInput {
-  assertExecutionEnvironment(env);
+  const { authorization, digest } = readTrustedAuthorization(env);
+  assertExecutionEnvironment(env, authorization);
   const input: TwoStoreUatInput = {
-    approvalCommentId: required(
-      env.TWO_STORE_UAT_APPROVAL_COMMENT_ID,
-      'TWO_STORE_UAT_APPROVAL_COMMENT_ID',
-    ),
-    executionId: required(env.TWO_STORE_UAT_EXECUTION_ID, 'TWO_STORE_UAT_EXECUTION_ID'),
-    actorStaffAccountId: required(env.TWO_STORE_UAT_ACTOR_STAFF_ID, 'TWO_STORE_UAT_ACTOR_STAFF_ID'),
-    eastStoreId: required(env.TWO_STORE_UAT_EAST_STORE_ID, 'TWO_STORE_UAT_EAST_STORE_ID'),
-    southStoreId: required(env.TWO_STORE_UAT_SOUTH_STORE_ID, 'TWO_STORE_UAT_SOUTH_STORE_ID'),
-    eastLoginIdentifier: normalizeStaffLoginIdentifier(
-      required(env.TWO_STORE_UAT_EAST_LOGIN, 'TWO_STORE_UAT_EAST_LOGIN'),
-    ),
-    southLoginIdentifier: normalizeStaffLoginIdentifier(
-      required(env.TWO_STORE_UAT_SOUTH_LOGIN, 'TWO_STORE_UAT_SOUTH_LOGIN'),
-    ),
+    approvalCommentId: authorization.approvalCommentId,
+    executionId: authorization.executionId,
+    actorStaffAccountId: authorization.actorStaffAccountId,
+    eastStoreId: authorization.eastStore.id,
+    southStoreId: authorization.southStore.id,
+    eastLoginIdentifier: normalizeStaffLoginIdentifier(authorization.eastLoginIdentifier),
+    southLoginIdentifier: normalizeStaffLoginIdentifier(authorization.southLoginIdentifier),
+    authorizationDigest: digest,
+    approvalGrantedAtEpochSeconds: authorization.approvalGrantedAtEpochSeconds,
+    notBeforeEpochSeconds: authorization.notBeforeEpochSeconds,
+    provisionDeadlineEpochSeconds: authorization.provisionDeadlineEpochSeconds,
+    databaseName: authorization.databaseName,
+    tunnelIdentity: authorization.tunnelIdentity,
+    eastStoreIdentity: authorization.eastStore,
+    southStoreIdentity: authorization.southStore,
+    eastAccountId:
+      action === 'PROVISION'
+        ? undefined
+        : required(env.TWO_STORE_UAT_EAST_ACCOUNT_ID, 'TWO_STORE_UAT_EAST_ACCOUNT_ID'),
+    southAccountId:
+      action === 'PROVISION'
+        ? undefined
+        : required(env.TWO_STORE_UAT_SOUTH_ACCOUNT_ID, 'TWO_STORE_UAT_SOUTH_ACCOUNT_ID'),
     eastPassword:
       action === 'PROVISION'
         ? required(env.TWO_STORE_UAT_EAST_PASSWORD, 'TWO_STORE_UAT_EAST_PASSWORD')
@@ -94,20 +149,24 @@ export function readTwoStoreUatInput(
         : undefined,
   };
   validateInput(input, action);
+  if (action === 'PROVISION') assertProvisionWindow(input, nowEpochSeconds);
   return input;
 }
 
 export async function provisionTwoStoreUat(
   db: Database,
   input: TwoStoreUatInput,
+  nowEpochSeconds = Math.floor(Date.now() / 1000),
 ): Promise<TwoStoreUatResult> {
   validateInput(input, 'PROVISION');
+  assertProvisionWindow(input, nowEpochSeconds);
   const targets = accountTargets(input);
   const hasher = new ScryptPasswordHasher();
   const passwordHashes = await Promise.all(targets.map((target) => hasher.hash(target.password!)));
 
   return db.transaction(async (tx) => {
     await lock(tx);
+    assertProvisionWindow(input, Math.floor(Date.now() / 1000));
     await validateActor(tx, input.actorStaffAccountId);
     await validateStores(tx, targets);
     await assertTargetsAbsent(tx, targets);
@@ -163,9 +222,15 @@ export async function provisionTwoStoreUat(
         requestId: input.executionId,
         metadata: {
           approvalCommentId: input.approvalCommentId,
+          approvalGrantedAtEpochSeconds: input.approvalGrantedAtEpochSeconds,
+          authorizationDigest: input.authorizationDigest,
+          executionId: input.executionId,
           roleKey: TWO_STORE_UAT_ROLE_KEY,
           storeId: target.storeId,
           storeLabel: target.label,
+          storeCode: target.identity.code,
+          loginIdentifier: target.loginIdentifier,
+          provisionDeadlineEpochSeconds: input.provisionDeadlineEpochSeconds,
           permissionKeys: [...TWO_STORE_UAT_PERMISSION_KEYS],
           synthetic: true,
         },
@@ -186,20 +251,25 @@ export async function provisionTwoStoreUat(
 export async function retireTwoStoreUat(
   db: Database,
   input: TwoStoreUatInput,
+  action: 'RETIRE' | 'EMERGENCY_RETIRE' = 'RETIRE',
 ): Promise<TwoStoreUatResult> {
-  validateInput(input, 'RETIRE');
+  validateInput(input, action);
   const targets = accountTargets(input);
 
   return db.transaction(async (tx) => {
     await lock(tx);
-    await validateActor(tx, input.actorStaffAccountId);
-    const [role] = await tx
-      .select({ id: roles.id })
-      .from(roles)
-      .where(eq(roles.key, TWO_STORE_UAT_ROLE_KEY))
-      .limit(1);
-    if (!role) throw new Error('UAT_ROLE_NOT_FOUND');
-    await validateRolePermissions(tx, role.id);
+    let roleId: string | null = null;
+    if (action === 'RETIRE') {
+      await validateActor(tx, input.actorStaffAccountId);
+      const [role] = await tx
+        .select({ id: roles.id })
+        .from(roles)
+        .where(eq(roles.key, TWO_STORE_UAT_ROLE_KEY))
+        .limit(1);
+      if (!role) throw new Error('UAT_ROLE_NOT_FOUND');
+      roleId = role.id;
+      await validateRolePermissions(tx, role.id);
+    }
 
     const accounts: TwoStoreUatResult['accounts'] = [];
     for (const target of targets) {
@@ -210,10 +280,18 @@ export async function retireTwoStoreUat(
           sessionVersion: staffAccounts.sessionVersion,
         })
         .from(staffAccounts)
-        .where(eq(staffAccounts.loginIdentifier, target.loginIdentifier))
+        .where(
+          and(
+            eq(staffAccounts.id, target.accountId!),
+            eq(staffAccounts.loginIdentifier, target.loginIdentifier),
+          ),
+        )
         .limit(1);
       if (!account) throw new Error(`UAT_ACCOUNT_NOT_FOUND:${target.label}`);
-      await validateExactAccountBinding(tx, account.id, role.id, target.storeId);
+      await validateOriginalProvisionAudit(tx, input, target, account.id);
+      if (action === 'RETIRE') {
+        await validateExactAccountBinding(tx, account.id, roleId!, target.storeId);
+      }
 
       const [updated] = await tx
         .update(staffAccounts)
@@ -227,16 +305,22 @@ export async function retireTwoStoreUat(
       const sessionVersion = updated?.sessionVersion ?? account.sessionVersion;
       await tx.insert(auditLogs).values({
         actorStaffAccountId: input.actorStaffAccountId,
-        actionKey: 'uat.two_store.account.retire',
+        actionKey:
+          action === 'EMERGENCY_RETIRE'
+            ? 'uat.two_store.account.emergency_retire'
+            : 'uat.two_store.account.retire',
         resourceType: 'STAFF_ACCOUNT',
         resourceId: account.id,
         requestId: input.executionId,
         metadata: {
           approvalCommentId: input.approvalCommentId,
+          authorizationDigest: input.authorizationDigest,
+          executionId: input.executionId,
           roleKey: TWO_STORE_UAT_ROLE_KEY,
           storeId: target.storeId,
           storeLabel: target.label,
           sessionRevokedByVersionRotation: Boolean(updated),
+          emergency: action === 'EMERGENCY_RETIRE',
           synthetic: true,
         },
       });
@@ -249,7 +333,7 @@ export async function retireTwoStoreUat(
       });
     }
 
-    return result('RETIRE', input, accounts);
+    return result(action, input, accounts);
   });
 }
 
@@ -275,20 +359,41 @@ function accountTargets(input: TwoStoreUatInput): AccountTarget[] {
       storeId: input.eastStoreId,
       loginIdentifier: normalizeStaffLoginIdentifier(input.eastLoginIdentifier),
       password: input.eastPassword,
+      accountId: input.eastAccountId,
+      identity: input.eastStoreIdentity,
     },
     {
       label: 'SOUTH',
       storeId: input.southStoreId,
       loginIdentifier: normalizeStaffLoginIdentifier(input.southLoginIdentifier),
       password: input.southPassword,
+      accountId: input.southAccountId,
+      identity: input.southStoreIdentity,
     },
   ];
 }
 
-function validateInput(input: TwoStoreUatInput, action: 'PROVISION' | 'RETIRE') {
+function validateInput(input: TwoStoreUatInput, action: TwoStoreUatAction) {
   if (!/^\d+$/.test(input.approvalCommentId)) throw new Error('UAT_APPROVAL_COMMENT_ID_INVALID');
   if (!/^[A-Za-z0-9._:-]{8,120}$/.test(input.executionId))
     throw new Error('UAT_EXECUTION_ID_INVALID');
+  if (!/^[a-f0-9]{64}$/.test(input.authorizationDigest))
+    throw new Error('UAT_AUTHORIZATION_DIGEST_INVALID');
+  for (const field of [
+    input.approvalGrantedAtEpochSeconds,
+    input.notBeforeEpochSeconds,
+    input.provisionDeadlineEpochSeconds,
+  ]) {
+    if (!Number.isSafeInteger(field) || field <= 0)
+      throw new Error('UAT_AUTHORIZATION_TIME_INVALID');
+  }
+  if (
+    input.notBeforeEpochSeconds < input.approvalGrantedAtEpochSeconds ||
+    input.provisionDeadlineEpochSeconds <= input.notBeforeEpochSeconds ||
+    input.provisionDeadlineEpochSeconds > input.approvalGrantedAtEpochSeconds + 86_400
+  ) {
+    throw new Error('UAT_AUTHORIZATION_WINDOW_INVALID');
+  }
   for (const [name, value] of [
     ['actor', input.actorStaffAccountId],
     ['east', input.eastStoreId],
@@ -297,6 +402,14 @@ function validateInput(input: TwoStoreUatInput, action: 'PROVISION' | 'RETIRE') 
     if (!uuid.test(value)) throw new Error(`UAT_${name.toUpperCase()}_ID_INVALID`);
   }
   if (input.eastStoreId === input.southStoreId) throw new Error('UAT_STORES_MUST_DIFFER');
+  if (
+    input.eastStoreIdentity.id !== input.eastStoreId ||
+    input.southStoreIdentity.id !== input.southStoreId
+  ) {
+    throw new Error('UAT_STORE_AUTHORIZATION_ID_MISMATCH');
+  }
+  validateApprovedStore(input.eastStoreIdentity, 'EAST');
+  validateApprovedStore(input.southStoreIdentity, 'SOUTH');
   if (
     !loginPrefix.test(input.eastLoginIdentifier) ||
     !input.eastLoginIdentifier.startsWith('uat.east.')
@@ -320,25 +433,148 @@ function validateInput(input: TwoStoreUatInput, action: 'PROVISION' | 'RETIRE') 
         throw new Error(`UAT_${name}_PASSWORD_INVALID`);
       }
     }
+  } else {
+    if (!input.eastAccountId || !uuid.test(input.eastAccountId))
+      throw new Error('UAT_EAST_ACCOUNT_ID_INVALID');
+    if (!input.southAccountId || !uuid.test(input.southAccountId))
+      throw new Error('UAT_SOUTH_ACCOUNT_ID_INVALID');
+    if (input.eastAccountId === input.southAccountId) throw new Error('UAT_ACCOUNTS_MUST_DIFFER');
   }
 }
 
-function assertExecutionEnvironment(env: NodeJS.ProcessEnv) {
+function assertExecutionEnvironment(
+  env: NodeJS.ProcessEnv,
+  authorization: TwoStoreUatAuthorization,
+) {
   if (env.TWO_STORE_UAT_EXECUTION_ENABLED !== 'true')
     throw new Error('TWO_STORE_UAT_EXECUTION_DISABLED');
-  if (env.APP_ENV !== 'staging') throw new Error('TWO_STORE_UAT_STAGING_ONLY');
+  if (env.APP_ENV !== authorization.environment || authorization.environment !== 'staging')
+    throw new Error('TWO_STORE_UAT_STAGING_ONLY');
   const databaseUrl = required(env.DATABASE_URL, 'DATABASE_URL');
   const parsed = new URL(databaseUrl);
   if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(parsed.hostname)) {
     throw new Error('TWO_STORE_UAT_DATABASE_MUST_USE_LOOPBACK_TUNNEL');
   }
-  const expectedDatabase = required(
-    env.TWO_STORE_UAT_EXPECTED_DATABASE,
-    'TWO_STORE_UAT_EXPECTED_DATABASE',
-  );
-  if (decodeURIComponent(parsed.pathname.replace(/^\//, '')) !== expectedDatabase) {
+  if (decodeURIComponent(parsed.pathname.replace(/^\//, '')) !== authorization.databaseName) {
     throw new Error('TWO_STORE_UAT_DATABASE_NAME_MISMATCH');
   }
+  if (
+    required(env.TWO_STORE_UAT_TUNNEL_IDENTITY, 'TWO_STORE_UAT_TUNNEL_IDENTITY') !==
+    authorization.tunnelIdentity
+  ) {
+    throw new Error('TWO_STORE_UAT_TUNNEL_IDENTITY_MISMATCH');
+  }
+}
+
+function readTrustedAuthorization(env: NodeJS.ProcessEnv): {
+  authorization: TwoStoreUatAuthorization;
+  digest: string;
+} {
+  const encoded = required(
+    env.TWO_STORE_UAT_AUTHORIZATION_BASE64URL,
+    'TWO_STORE_UAT_AUTHORIZATION_BASE64URL',
+  );
+  const suppliedMac = required(
+    env.TWO_STORE_UAT_AUTHORIZATION_HMAC_SHA256,
+    'TWO_STORE_UAT_AUTHORIZATION_HMAC_SHA256',
+  ).toLowerCase();
+  const keyBase64 = required(
+    env.TWO_STORE_UAT_AUTHORIZATION_HMAC_KEY_BASE64,
+    'TWO_STORE_UAT_AUTHORIZATION_HMAC_KEY_BASE64',
+  );
+  if (!/^[A-Za-z0-9_-]+$/.test(encoded) || !/^[a-f0-9]{64}$/.test(suppliedMac)) {
+    throw new Error('TWO_STORE_UAT_AUTHORIZATION_INVALID');
+  }
+  const key = Buffer.from(keyBase64, 'base64');
+  if (
+    key.length < 32 ||
+    key.toString('base64').replace(/=+$/, '') !== keyBase64.replace(/=+$/, '')
+  ) {
+    throw new Error('TWO_STORE_UAT_AUTHORIZATION_KEY_INVALID');
+  }
+  const expectedMac = createHmac('sha256', key).update(encoded, 'utf8').digest();
+  const actualMac = Buffer.from(suppliedMac, 'hex');
+  if (actualMac.length !== expectedMac.length || !timingSafeEqual(actualMac, expectedMac)) {
+    throw new Error('TWO_STORE_UAT_AUTHORIZATION_SIGNATURE_INVALID');
+  }
+  let authorization: TwoStoreUatAuthorization;
+  try {
+    const decoded = Buffer.from(encoded, 'base64url');
+    if (decoded.toString('base64url') !== encoded) {
+      throw new Error('non-canonical authorization');
+    }
+    authorization = JSON.parse(decoded.toString('utf8')) as TwoStoreUatAuthorization;
+  } catch {
+    throw new Error('TWO_STORE_UAT_AUTHORIZATION_INVALID');
+  }
+  validateAuthorization(authorization);
+  return {
+    authorization,
+    digest: createHash('sha256').update(encoded, 'utf8').digest('hex'),
+  };
+}
+
+function validateAuthorization(value: TwoStoreUatAuthorization) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    value.schemaVersion !== 1 ||
+    value.approvalRepository !== 'Fredilly/Xiaohai' ||
+    value.approvalIssueNumber !== 208 ||
+    value.approvalOwnerLogin !== 'Fredilly' ||
+    value.environment !== 'staging'
+  ) {
+    throw new Error('TWO_STORE_UAT_AUTHORIZATION_SCOPE_INVALID');
+  }
+  if (!/^\d+$/.test(value.approvalCommentId))
+    throw new Error('TWO_STORE_UAT_APPROVAL_COMMENT_ID_INVALID');
+  if (!/^[A-Za-z0-9._:-]{8,120}$/.test(value.executionId))
+    throw new Error('TWO_STORE_UAT_EXECUTION_ID_INVALID');
+  if (!uuid.test(value.actorStaffAccountId)) throw new Error('UAT_ACTOR_ID_INVALID');
+  if (!/^[a-zA-Z0-9_]{1,63}$/.test(value.databaseName))
+    throw new Error('TWO_STORE_UAT_DATABASE_NAME_INVALID');
+  if (!/^ssh-hostkey-sha256:[A-Za-z0-9+/=]{20,160}$/.test(value.tunnelIdentity)) {
+    throw new Error('TWO_STORE_UAT_TUNNEL_IDENTITY_INVALID');
+  }
+  for (const field of [
+    value.approvalGrantedAtEpochSeconds,
+    value.notBeforeEpochSeconds,
+    value.provisionDeadlineEpochSeconds,
+  ]) {
+    if (!Number.isSafeInteger(field) || field <= 0)
+      throw new Error('TWO_STORE_UAT_AUTHORIZATION_TIME_INVALID');
+  }
+  if (
+    value.notBeforeEpochSeconds < value.approvalGrantedAtEpochSeconds ||
+    value.provisionDeadlineEpochSeconds <= value.notBeforeEpochSeconds ||
+    value.provisionDeadlineEpochSeconds > value.approvalGrantedAtEpochSeconds + 86_400
+  ) {
+    throw new Error('TWO_STORE_UAT_AUTHORIZATION_WINDOW_INVALID');
+  }
+  validateApprovedStore(value.eastStore, 'EAST');
+  validateApprovedStore(value.southStore, 'SOUTH');
+  if (value.eastStore.id === value.southStore.id) throw new Error('UAT_STORES_MUST_DIFFER');
+}
+
+function validateApprovedStore(value: ApprovedStoreIdentity, label: 'EAST' | 'SOUTH') {
+  if (
+    !value ||
+    !uuid.test(value.id) ||
+    !uuid.test(value.regionId) ||
+    (value.franchiseeId !== null && !uuid.test(value.franchiseeId)) ||
+    !value.code?.startsWith(`TEST-UAT-${label}-`) ||
+    !value.name?.includes('TEST/UAT') ||
+    !Number.isFinite(Date.parse(value.createdAt)) ||
+    new Date(value.createdAt).toISOString() !== value.createdAt
+  ) {
+    throw new Error(`UAT_${label}_STORE_IDENTITY_INVALID`);
+  }
+}
+
+function assertProvisionWindow(input: TwoStoreUatInput, nowEpochSeconds: number) {
+  if (!Number.isSafeInteger(nowEpochSeconds)) throw new Error('UAT_CURRENT_TIME_INVALID');
+  if (nowEpochSeconds < input.notBeforeEpochSeconds) throw new Error('UAT_WINDOW_NOT_STARTED');
+  if (nowEpochSeconds >= input.provisionDeadlineEpochSeconds) throw new Error('UAT_WINDOW_EXPIRED');
 }
 
 function required(value: string | undefined, name: string): string {
@@ -386,7 +622,15 @@ async function validateActor(tx: Transaction, actorId: string) {
 
 async function validateStores(tx: Transaction, targets: AccountTarget[]) {
   const rows = await tx
-    .select({ id: stores.id, status: stores.operationalStatus })
+    .select({
+      id: stores.id,
+      code: stores.code,
+      name: stores.name,
+      regionId: stores.regionId,
+      franchiseeId: stores.franchiseeId,
+      createdAt: stores.createdAt,
+      status: stores.operationalStatus,
+    })
     .from(stores)
     .where(
       inArray(
@@ -396,6 +640,20 @@ async function validateStores(tx: Transaction, targets: AccountTarget[]) {
     );
   if (rows.length !== targets.length) throw new Error('UAT_STORE_NOT_FOUND');
   if (rows.some((store) => store.status !== 'ACTIVE')) throw new Error('UAT_STORE_NOT_ACTIVE');
+  for (const target of targets) {
+    const row = rows.find((candidate) => candidate.id === target.storeId);
+    const expected = target.identity;
+    if (
+      !row ||
+      row.code !== expected.code ||
+      row.name !== expected.name ||
+      row.regionId !== expected.regionId ||
+      row.franchiseeId !== expected.franchiseeId ||
+      row.createdAt.toISOString() !== expected.createdAt
+    ) {
+      throw new Error(`UAT_${target.label}_STORE_IDENTITY_MISMATCH`);
+    }
+  }
 }
 
 async function assertTargetsAbsent(tx: Transaction, targets: AccountTarget[]) {
@@ -429,6 +687,34 @@ async function validateRolePermissions(tx: Transaction, roleId: string) {
     throw new Error('UAT_ROLE_PERMISSIONS_CHANGED');
 }
 
+async function validateOriginalProvisionAudit(
+  tx: Transaction,
+  input: TwoStoreUatInput,
+  target: AccountTarget,
+  accountId: string,
+) {
+  const rows = await tx
+    .select({ id: auditLogs.id })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.actorStaffAccountId, input.actorStaffAccountId),
+        eq(auditLogs.actionKey, 'uat.two_store.account.provision'),
+        eq(auditLogs.resourceType, 'STAFF_ACCOUNT'),
+        eq(auditLogs.resourceId, accountId),
+        eq(auditLogs.requestId, input.executionId),
+        sql`${auditLogs.metadata}->>'approvalCommentId' = ${input.approvalCommentId}`,
+        sql`${auditLogs.metadata}->>'authorizationDigest' = ${input.authorizationDigest}`,
+        sql`${auditLogs.metadata}->>'executionId' = ${input.executionId}`,
+        sql`${auditLogs.metadata}->>'storeId' = ${target.storeId}`,
+        sql`${auditLogs.metadata}->>'storeLabel' = ${target.label}`,
+        sql`${auditLogs.metadata}->>'loginIdentifier' = ${target.loginIdentifier}`,
+        sql`${auditLogs.metadata}->>'synthetic' = 'true'`,
+      ),
+    );
+  if (rows.length !== 1) throw new Error(`UAT_PROVISION_AUDIT_MISMATCH:${target.label}`);
+}
+
 async function validateExactAccountBinding(
   tx: Transaction,
   accountId: string,
@@ -458,18 +744,75 @@ async function validateExactAccountBinding(
     throw new Error('UAT_ACCOUNT_STORE_LINK_CHANGED');
 }
 
+export async function runTwoStoreUatWindow(
+  db: Database,
+  input: TwoStoreUatInput,
+  options: {
+    nowEpochSeconds?: () => number;
+    sleep?: (milliseconds: number) => Promise<void>;
+    onProvisioned?: (resultValue: TwoStoreUatResult) => void;
+  } = {},
+) {
+  const now = options.nowEpochSeconds ?? (() => Math.floor(Date.now() / 1000));
+  const sleep = options.sleep ?? waitForCleanupDeadline;
+  const provisioned = await provisionTwoStoreUat(db, input, now());
+  const retirementInput: TwoStoreUatInput = {
+    ...input,
+    eastPassword: undefined,
+    southPassword: undefined,
+    eastAccountId: provisioned.accounts.find((account) => account.storeId === input.eastStoreId)
+      ?.id,
+    southAccountId: provisioned.accounts.find((account) => account.storeId === input.southStoreId)
+      ?.id,
+  };
+  let retired: TwoStoreUatResult | undefined;
+  try {
+    options.onProvisioned?.(provisioned);
+    const milliseconds = Math.max(0, input.provisionDeadlineEpochSeconds - now()) * 1000;
+    await sleep(milliseconds);
+  } finally {
+    retired = await retireTwoStoreUat(db, retirementInput, 'EMERGENCY_RETIRE');
+  }
+  return { provisioned, retired };
+}
+
+function waitForCleanupDeadline(milliseconds: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      process.off('SIGINT', interrupt);
+      process.off('SIGTERM', terminate);
+      if (error) reject(error);
+      else resolve();
+    };
+    const interrupt = () => finish(new Error('UAT_WINDOW_INTERRUPTED'));
+    const terminate = () => finish(new Error('UAT_WINDOW_TERMINATED'));
+    const timer = setTimeout(() => finish(), milliseconds);
+    process.once('SIGINT', interrupt);
+    process.once('SIGTERM', terminate);
+  });
+}
+
 async function main() {
   const action = process.env.TWO_STORE_UAT_ACTION;
-  if (action !== 'PROVISION' && action !== 'RETIRE')
+  if (action !== 'PROVISION' && action !== 'RETIRE' && action !== 'EMERGENCY_RETIRE')
     throw new Error('TWO_STORE_UAT_ACTION_INVALID');
   const input = readTwoStoreUatInput(process.env, action);
   const { db, pool } = createDatabase(process.env);
   try {
-    const resultValue =
-      action === 'PROVISION'
-        ? await provisionTwoStoreUat(db, input)
-        : await retireTwoStoreUat(db, input);
-    process.stdout.write(`${JSON.stringify(resultValue, null, 2)}\n`);
+    if (action === 'PROVISION') {
+      const completed = await runTwoStoreUatWindow(db, input, {
+        onProvisioned: (resultValue) =>
+          process.stdout.write(`${JSON.stringify(resultValue, null, 2)}\n`),
+      });
+      process.stdout.write(`${JSON.stringify(completed.retired, null, 2)}\n`);
+    } else {
+      const resultValue = await retireTwoStoreUat(db, input, action);
+      process.stdout.write(`${JSON.stringify(resultValue, null, 2)}\n`);
+    }
   } finally {
     await pool.end();
   }
