@@ -57,6 +57,7 @@ export type ReviewItem = {
   };
   issueCodes: string[];
   saleBlocked: boolean;
+  sourceCountQuantity?: number | null;
   decision: ReviewDecision | null;
   decisionHistory?: ReviewDecisionHistory[];
   correction?: ReviewCorrection | null;

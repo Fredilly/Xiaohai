@@ -365,13 +365,22 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
             </div>
             <div>
               <strong>{report.assumedInventoryRows}</strong>
-              <span>计划库存（待盘点）</span>
+              <span>每行 1 本假定（待盘点）</span>
+            </div>
+            <div>
+              <strong>{report.sourceCountRows}</strong>
+              <span>源文件实盘数量行</span>
             </div>
             <div>
               <strong>{report.plannedInventoryTotal}</strong>
-              <span>假定库存总量</span>
+              <span>源文件数量合计（待审核）</span>
             </div>
           </div>
+          {report.invalidSourceCountRows > 0 && (
+            <p className="form-error" role="alert">
+              有 {report.invalidSourceCountRows} 行源文件盘点数量无效，已阻断，未使用每行 1 本代替。
+            </p>
+          )}
           <section className="panel meiping-report">
             <div className="meiping-report-heading">
               <div>
@@ -499,8 +508,14 @@ function MeipingRow({ row }: { row: MeipingPreflightRow }) {
       </td>
       <td>{formatPrice(row.normalized.priceMinor)}</td>
       <td>
-        <strong>1 本</strong>
-        <small>待盘点</small>
+        <strong>{row.plannedInventory} 本</strong>
+        <small>
+          {row.inventoryBasis === 'SOURCE_PHYSICAL_COUNT'
+            ? '源文件实盘数量（待审核）'
+            : row.inventoryBasis === 'SOURCE_COUNT_INVALID'
+              ? '实盘数量无效'
+              : '每行 1 本假定（待盘点）'}
+        </small>
       </td>
       <td>
         {row.issues.length ? (

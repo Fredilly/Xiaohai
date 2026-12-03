@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMeipingReviewPlan,
+  buildMeipingSourceCountDecisions,
   type MeipingReviewDecision,
 } from '../src/migration/meiping-import-readiness.js';
 import type {
@@ -58,8 +59,12 @@ function report(rows: MeipingPreflightRow[]): MeipingPreflightReport {
     metadataWarningRows: 0,
     blockingRows: 0,
     saleBlockedRows: 0,
-    assumedInventoryRows: rows.length,
-    plannedInventoryTotal: rows.length,
+    assumedInventoryRows: rows.filter((item) => item.inventoryBasis === 'ASSUMED_PENDING_STOCKTAKE')
+      .length,
+    sourceCountRows: rows.filter((item) => item.inventoryBasis === 'SOURCE_PHYSICAL_COUNT').length,
+    invalidSourceCountRows: rows.filter((item) => item.inventoryBasis === 'SOURCE_COUNT_INVALID')
+      .length,
+    plannedInventoryTotal: rows.reduce((sum, item) => sum + item.plannedInventory, 0),
     rows,
     exceptionReportCsv: '',
   };
@@ -214,5 +219,38 @@ describe('Meiping review planning gate: no database writes', () => {
     );
     expect(result.status).toBe('NEEDS_REVIEW');
     expect(result.draftCatalogRows).toHaveLength(0);
+  });
+
+  it('prepares countedQuantity decisions only from valid source physical counts', () => {
+    const counted = row(2, {
+      plannedInventory: 4,
+      inventoryBasis: 'SOURCE_PHYSICAL_COUNT',
+    });
+    const assumed = row(3, {
+      plannedInventory: 1,
+      inventoryBasis: 'ASSUMED_PENDING_STOCKTAKE',
+    });
+    const invalid = row(4, {
+      plannedInventory: 0,
+      inventoryBasis: 'SOURCE_COUNT_INVALID',
+    });
+    const blocked = row(5, {
+      disposition: 'REVIEW',
+      plannedInventory: 6,
+      inventoryBasis: 'SOURCE_PHYSICAL_COUNT',
+    });
+    const decisions = buildMeipingSourceCountDecisions(
+      report([counted, assumed, invalid, blocked]),
+    );
+    expect(decisions).toEqual([{ sourceRowNumber: 2, action: 'CREATE_DRAFT', countedQuantity: 4 }]);
+
+    const result = buildMeipingReviewPlan(report([counted]), {
+      storeId: 'store-east-test',
+      expectedChecksum: checksum,
+      decisions,
+    });
+    expect(result.status).toBe('REVIEW_INPUT_COMPLETE');
+    expect(result.countedQuantityTotal).toBe(4);
+    expect(result.mayWriteCatalogOrInventory).toBe(false);
   });
 });

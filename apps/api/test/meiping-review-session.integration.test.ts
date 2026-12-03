@@ -24,13 +24,12 @@ import {
   MeipingReviewError,
   MeipingReviewService,
 } from '../src/migration/meiping-review-service.js';
+import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
 
-const databaseUrl = process.env.DATABASE_URL;
 // Never run mutating integration fixtures against a development or production DB.
-const database =
-  databaseUrl && /^xiaohai_(test|pr147_review_test)$/.test(new URL(databaseUrl).pathname.slice(1))
-    ? createDatabase(process.env)
-    : null;
+const database = assertMeipingApplyDisposableDatabase(process.env)
+  ? createDatabase(process.env)
+  : null;
 const suite = database ? describe : describe.skip;
 const checksum = 'a'.repeat(64);
 
@@ -165,6 +164,8 @@ suite('Meiping review staging PostgreSQL integration', () => {
       blockingRows: 0,
       saleBlockedRows: 0,
       assumedInventoryRows: 1,
+      sourceCountRows: 0,
+      invalidSourceCountRows: 0,
       plannedInventoryTotal: 1,
       rows: [row],
       exceptionReportCsv: '',

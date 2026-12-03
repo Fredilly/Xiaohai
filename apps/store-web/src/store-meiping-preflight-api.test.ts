@@ -22,6 +22,9 @@ const validReport = {
   blockingRows: 1,
   saleBlockedRows: 0,
   assumedInventoryRows: 10,
+  sourceCountRows: 0,
+  invalidSourceCountRows: 0,
+  plannedInventoryTotal: 10,
 };
 
 describe('Store Web Meiping workbook preflight', () => {
@@ -62,12 +65,33 @@ describe('Store Web Meiping workbook preflight', () => {
       { ...validReport, matchedRows: 4 },
       { ...validReport, exceptionRows: 0, createCandidateRows: 8 },
       { ...validReport, assumedInventoryRows: 9 },
+      { ...validReport, sourceCountRows: 9 },
+      { ...validReport, invalidSourceCountRows: 1 },
+      { ...validReport, plannedInventoryTotal: -1 },
     ]) {
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(response) });
       await expect(previewStoreMeiping('t', storeId, file)).rejects.toThrow(
         'INVALID_PREFLIGHT_RESPONSE',
       );
     }
+  });
+
+  it('accepts a report whose quantities come from an explicit source count column', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          ...validReport,
+          assumedInventoryRows: 0,
+          sourceCountRows: 10,
+          plannedInventoryTotal: 23,
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(previewStoreMeiping('t', storeId, file)).resolves.toMatchObject({
+      sourceCountRows: 10,
+      plannedInventoryTotal: 23,
+    });
   });
 
   it('rejects a successful JSON response instead of downloading it as an exception CSV', async () => {

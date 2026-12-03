@@ -7,7 +7,7 @@
     <button class="primary-btn" bindtap="goToLogin">去登录</button>
   </view>
   <view wx:elif="{{error}}" class="state-card"><text>{{error}}</text><button bindtap="load">重试</button></view>
-  <view wx:elif="{{books.length === 0}}" class="state-card"><text>还没有绘本，请从故事正文创建。</text></view>
+  <view wx:elif="{{books.length === 0}}" class="state-card"><text>还没有绘本。</text><text wx:if="{{aiCreationEnabled}}">请从故事正文创建。</text><text wx:else>首发版暂不开放 AI 创作，已有作品仍可查看。</text></view>
   <view wx:else class="book-list reader-list">
     <view wx:for="{{books}}" wx:key="id" class="list-card" data-id="{{item.id}}" bindtap="open">
       <image wx:if="{{item.coverPlaybackUrl && !imageErrors[item.id]}}" class="book-cover book-cover-image" mode="aspectFill" src="{{item.coverPlaybackUrl}}" data-id="{{item.id}}" binderror="onCoverError" />

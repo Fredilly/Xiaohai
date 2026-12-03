@@ -212,6 +212,8 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
       blockingRows: 0,
       saleBlockedRows: 0,
       assumedInventoryRows: 2,
+      sourceCountRows: 0,
+      invalidSourceCountRows: 0,
       plannedInventoryTotal: 2,
       exceptionReportCsv: '',
       rows: [

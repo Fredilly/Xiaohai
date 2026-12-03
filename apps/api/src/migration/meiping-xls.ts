@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as XLSX from '@stackline/xlsx';
 import * as codepageModule from '@stackline/xlsx/dist/cpexcel.full.mjs';
-import type { CanonicalMigrationInput } from './meiping.js';
+import { parseInventory, type CanonicalMigrationInput } from './meiping.js';
 
 // The Meiping export is a legacy BIFF workbook whose byte strings use CP936.
 // The hardened SheetJS-compatible package keeps code-page tables optional, so
@@ -24,6 +24,8 @@ export type MeipingParsedRow = {
   internalCode: string | null;
   barcode: string | null;
   isbn: string | null;
+  countedQuantity: number | null;
+  inventoryBasis: 'ASSUMED_PENDING_STOCKTAKE' | 'SOURCE_PHYSICAL_COUNT' | 'SOURCE_COUNT_INVALID';
   canonical: CanonicalMigrationInput;
 };
 
@@ -48,6 +50,10 @@ const aliases = {
   barcode: ['条码', '商品条码', '条形码', 'barcode', 'ean'],
   isbn: ['isbn', 'ISBN', '国际标准书号'],
   category: ['类别', '商品类别', '分类', '商品分类', '类型'],
+  // Only an explicitly labelled physical-count column is source stock truth.
+  // Generic "库存/数量" columns remain assumptions because legacy exports use
+  // them for other meanings.
+  countedQuantity: ['盘点库存', '实盘数量', '盘点数量', '人工盘点数量'],
 } as const;
 
 function cleanHeader(value: unknown): string {
@@ -193,6 +199,21 @@ export function parseMeipingWorkbook(buffer: Buffer): MeipingWorkbook {
     const internalCode = text(valueOf('internalCode'));
     const barcode = text(valueOf('barcode'));
     const isbn = text(valueOf('isbn'));
+    const hasCountColumn = Boolean(keys.countedQuantity);
+    const rawCount = hasCountColumn ? valueOf('countedQuantity') : null;
+    const parsedCount = hasCountColumn ? parseInventory(rawCount) : null;
+    const countedQuantity =
+      parsedCount !== null &&
+      Number.isSafeInteger(parsedCount) &&
+      parsedCount >= 0 &&
+      parsedCount <= 2_147_483_647
+        ? parsedCount
+        : null;
+    const inventoryBasis = !hasCountColumn
+      ? ('ASSUMED_PENDING_STOCKTAKE' as const)
+      : countedQuantity === null
+        ? ('SOURCE_COUNT_INVALID' as const)
+        : ('SOURCE_PHYSICAL_COUNT' as const);
     return [
       {
         sourceRowNumber,
@@ -204,6 +225,8 @@ export function parseMeipingWorkbook(buffer: Buffer): MeipingWorkbook {
         internalCode,
         barcode,
         isbn,
+        countedQuantity,
+        inventoryBasis,
         canonical: {
           bookCode: bookCode ?? undefined,
           internalCode: internalCode ?? undefined,
@@ -211,8 +234,10 @@ export function parseMeipingWorkbook(buffer: Buffer): MeipingWorkbook {
           author: valueOf('author') ?? undefined,
           publisher: valueOf('publisher') ?? undefined,
           price: valueOf('price') ?? undefined,
-          // The source workbook has no reliable stock field. The value is a plan, not source truth.
-          inventory: 1,
+          // Without an explicit physical-count column the value remains a plan,
+          // not source truth. An explicit count is carried through unchanged;
+          // an invalid explicit count is left for the dry-run gate to block.
+          inventory: hasCountColumn ? (countedQuantity ?? rawCount ?? null) : 1,
         },
       } satisfies MeipingParsedRow,
     ];

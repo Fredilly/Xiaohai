@@ -109,7 +109,11 @@ function PreflightSession({ token, storeId }: { token: string; storeId: string }
             异常：{report.exceptionRows} · 阻断：{report.blockingRows} · 资料待完善：
             {report.metadataWarningRows} · 禁止销售：{report.saleBlockedRows}
           </p>
-          <p>待实盘的暂定库存行：{report.assumedInventoryRows}（尚未批准或导入）</p>
+          <p>每行 1 本假定（待盘点）：{report.assumedInventoryRows}（尚未批准或导入）</p>
+          <p>
+            源文件实盘数量：{report.sourceCountRows} 行 / 合计 {report.plannedInventoryTotal} 本；
+            无效 {report.invalidSourceCountRows} 行（仍需审核）
+          </p>
           <button type="button" disabled={busy} onClick={() => void download()}>
             下载异常明细 CSV
           </button>

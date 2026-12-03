@@ -1,5 +1,14 @@
 import type { ReviewDecisionInput, ReviewItem } from './meiping-review-api';
 
+export function initialReviewCount(row: ReviewItem): string {
+  if (row.decision?.countedQuantity !== null && row.decision?.countedQuantity !== undefined) {
+    return String(row.decision.countedQuantity);
+  }
+  return row.sourceCountQuantity === null || row.sourceCountQuantity === undefined
+    ? ''
+    : String(row.sourceCountQuantity);
+}
+
 export function reviewDecisionInput(
   row: ReviewItem,
   action: 'CREATE_DRAFT' | 'EXCLUDE',

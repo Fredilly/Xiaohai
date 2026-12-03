@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reviewDecisionInput } from './meiping-review-form';
+import { initialReviewCount, reviewDecisionInput } from './meiping-review-form';
 import { correctionProposalInput } from './meiping-review-correction-form';
 import { filterReviewPage } from './meiping-review-manager';
 import type { ReviewItem } from './meiping-review-api';
@@ -16,6 +16,26 @@ const candidate: ReviewItem = {
 };
 
 describe('Meiping review form safety checks', () => {
+  it('prefills only an explicit source count, never the assumed one', () => {
+    expect(initialReviewCount(candidate)).toBe('');
+    expect(initialReviewCount({ ...candidate, sourceCountQuantity: 0 })).toBe('0');
+    expect(initialReviewCount({ ...candidate, sourceCountQuantity: 4 })).toBe('4');
+    expect(
+      initialReviewCount({
+        ...candidate,
+        sourceCountQuantity: 4,
+        decision: {
+          sourceRowNumber: 2,
+          action: 'CREATE_DRAFT',
+          countedQuantity: 6,
+          reason: null,
+          version: 1,
+          updatedAt: '2026-10-20T00:00:00Z',
+        },
+      }),
+    ).toBe('6');
+  });
+
   it('requires explicit user-entered quantity and permits verified zero', () => {
     expect(reviewDecisionInput(candidate, 'CREATE_DRAFT', '', '', checksum)).toMatch('请填写');
     expect(reviewDecisionInput(candidate, 'CREATE_DRAFT', '-1', '', checksum)).toMatch('请填写');

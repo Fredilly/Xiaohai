@@ -12,7 +12,11 @@ import {
   type ReviewPage,
   type ReviewSession,
 } from './meiping-review-api';
-import { reviewApiErrorMessage, reviewDecisionInput } from './meiping-review-form';
+import {
+  initialReviewCount,
+  reviewApiErrorMessage,
+  reviewDecisionInput,
+} from './meiping-review-form';
 import { correctionProposalInput } from './meiping-review-correction-form';
 import { MeipingImportApprovalPanel } from './meiping-import-approval-panel';
 import type { MeipingPreflightReport } from './meiping-preflight-api';
@@ -52,13 +56,11 @@ function ReviewEditor({
   const [action, setAction] = useState<'CREATE_DRAFT' | 'EXCLUDE'>(
     item.decision?.action ?? (item.disposition === 'CREATE_CANDIDATE' ? 'CREATE_DRAFT' : 'EXCLUDE'),
   );
-  const [count, setCount] = useState(
-    item.decision?.countedQuantity === null || item.decision?.countedQuantity === undefined
-      ? ''
-      : String(item.decision.countedQuantity),
-  );
+  const [count, setCount] = useState(initialReviewCount(item));
   const [reason, setReason] = useState(item.decision?.reason ?? '');
   const [message, setMessage] = useState('');
+  const hasSourceCount =
+    item.sourceCountQuantity !== null && item.sourceCountQuantity !== undefined;
 
   function submit() {
     const input = reviewDecisionInput(item, action, count, reason, checksum);
@@ -89,7 +91,7 @@ function ReviewEditor({
       </label>
       {action === 'CREATE_DRAFT' ? (
         <label>
-          人工盘点申报数量
+          {hasSourceCount ? '源文件实盘数量（请核对确认）' : '人工盘点申报数量'}
           <input
             aria-label={'源行 ' + item.sourceRowNumber + ' 盘点数量'}
             type="number"
@@ -98,9 +100,12 @@ function ReviewEditor({
             step={1}
             value={count}
             disabled={disabled}
-            placeholder="须自行核对，不能使用假定数量"
+            placeholder={
+              hasSourceCount ? '已带入源文件实盘数量，请核对后保存' : '须自行核对，不能使用假定数量'
+            }
             onChange={(event) => setCount(event.target.value)}
           />
+          {hasSourceCount && <small>源文件已提供实盘数量，保存后仍需独立批准。</small>}
         </label>
       ) : (
         <label>

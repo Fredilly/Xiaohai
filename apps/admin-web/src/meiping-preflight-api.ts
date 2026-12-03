@@ -21,8 +21,8 @@ export type MeipingPreflightRow = {
     publisher: string | null;
     priceMinor: number | null;
   };
-  plannedInventory: 1;
-  inventoryBasis: 'ASSUMED_PENDING_STOCKTAKE';
+  plannedInventory: number;
+  inventoryBasis: 'ASSUMED_PENDING_STOCKTAKE' | 'SOURCE_PHYSICAL_COUNT' | 'SOURCE_COUNT_INVALID';
   matchStatus: 'MATCHED_BY_EXPLICIT_ISBN' | 'UNMATCHED_REVIEW';
   disposition: 'MATCHED' | 'CREATE_CANDIDATE' | 'REVIEW' | 'REJECTED' | 'DUPLICATE';
   issues: MeipingIssue[];
@@ -46,6 +46,8 @@ export type MeipingPreflightReport = {
   blockingRows: number;
   saleBlockedRows: number;
   assumedInventoryRows: number;
+  sourceCountRows: number;
+  invalidSourceCountRows: number;
   plannedInventoryTotal: number;
   rows: MeipingPreflightRow[];
   exceptionReportCsv: string;
