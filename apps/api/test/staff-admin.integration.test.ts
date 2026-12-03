@@ -10,7 +10,6 @@ import {
 } from '@xiaohai/contracts/staff-admin';
 import {
   auditLogs,
-  createDatabase,
   permissions,
   regions,
   rolePermissions,
@@ -30,9 +29,13 @@ import { StaffSessionService } from '../src/auth/staff-session.js';
 import { ConsumerSessionService } from '../src/auth/session.js';
 import { registerStaffAdminRoutes } from '../src/hq/staff-admin-routes.js';
 import { StaffAdminService } from '../src/hq/staff-admin-service.js';
+import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
+import { createOwnedIntegrationDatabase } from './owned-integration-database.js';
 
-const database = process.env.DATABASE_URL ? createDatabase(process.env) : null;
-const suite = database ? describe : describe.skip;
+const enabled = assertMeipingApplyDisposableDatabase(process.env);
+const owned = enabled ? createOwnedIntegrationDatabase(process.env) : null;
+const database = owned?.database ?? null;
+const suite = owned ? describe : describe.skip;
 const sessionSecret = 'm20-staff-admin-integration-secret-at-least-32-characters';
 const errorResponseSchema = z.object({ error: z.object({ code: z.string() }) });
 
@@ -46,14 +49,11 @@ suite('M20 Staff administration PostgreSQL integration', () => {
   const staffAdmin = new StaffAdminService(database!.db, passwordHasher);
 
   beforeAll(async () => {
-    if (!database) return;
-    await database.db.delete(auditLogs);
-  });
+    await owned!.start();
+  }, 60_000);
 
   afterAll(async () => {
-    if (!database) return;
-    await database.db.delete(auditLogs);
-    await database.pool.end();
+    await owned?.stop();
   });
 
   function makeApp() {
@@ -780,7 +780,9 @@ suite('M20 Staff administration PostgreSQL integration', () => {
     const unscopedActor = await createStaff(['staff.read', 'staff.manage']);
     await commitWhileMutationWaits(
       async (tx) => {
-        await tx.delete(staffDataScopes).where(eq(staffDataScopes.staffAccountId, unscopedActor.id));
+        await tx
+          .delete(staffDataScopes)
+          .where(eq(staffDataScopes.staffAccountId, unscopedActor.id));
       },
       () =>
         staffAdmin.resetPassword(target.id, 'must-not-be-written', {
@@ -792,9 +794,7 @@ suite('M20 Staff administration PostgreSQL integration', () => {
     const revokedActor = await createStaff(['staff.read', 'staff.manage']);
     await commitWhileMutationWaits(
       async (tx) => {
-        await tx
-          .delete(rolePermissions)
-          .where(eq(rolePermissions.roleId, revokedActor.roleId));
+        await tx.delete(rolePermissions).where(eq(rolePermissions.roleId, revokedActor.roleId));
       },
       () =>
         staffAdmin.createRole(

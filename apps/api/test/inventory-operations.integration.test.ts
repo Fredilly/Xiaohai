@@ -1,10 +1,9 @@
-import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   auditLogs,
   bookEditions,
   books,
-  createDatabase,
   foodBatches,
   franchisees,
   goodsReceiptItems,
@@ -40,16 +39,21 @@ import {
   InventoryOperationsService,
   inventoryPermissions,
 } from '../src/inventory/inventory-operations-service.js';
+import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
+import { createOwnedIntegrationDatabase } from './owned-integration-database.js';
 
-const hasDatabase = Boolean(process.env.DATABASE_URL);
-const database = hasDatabase ? createDatabase(process.env) : null;
-const suite = hasDatabase ? describe : describe.skip;
+const enabled = assertMeipingApplyDisposableDatabase(process.env);
+const owned = enabled ? createOwnedIntegrationDatabase(process.env) : null;
+const database = owned?.database ?? null;
+const suite = owned ? describe : describe.skip;
 const sessions = new StaffSessionService(
   'm14-inventory-integration-secret-at-least-32-characters',
   300,
 );
 
 suite('M14 inventory operations PostgreSQL integration', () => {
+  const fixtureStaffIds = new Set<string>();
+  const fixtureFoodBatchIds = new Set<string>();
   const authorization = new StaffAuthorizationService(
     new DrizzleStaffAuthorizationRepository(database!.db),
     sessions,
@@ -64,9 +68,25 @@ suite('M14 inventory operations PostgreSQL integration', () => {
     return app;
   };
 
+  beforeAll(async () => {
+    await owned!.start();
+  }, 60_000);
+
+  async function clearTrackedFixtureRows() {
+    const staffIds = [...fixtureStaffIds];
+    if (staffIds.length > 0) {
+      await database!.db.delete(auditLogs).where(inArray(auditLogs.actorStaffAccountId, staffIds));
+    }
+    const foodBatchIds = [...fixtureFoodBatchIds];
+    if (foodBatchIds.length > 0) {
+      await database!.db.delete(foodBatches).where(inArray(foodBatches.id, foodBatchIds));
+    }
+    fixtureStaffIds.clear();
+    fixtureFoodBatchIds.clear();
+  }
+
   beforeEach(async () => {
-    await database!.db.delete(auditLogs);
-    await database!.db.delete(foodBatches);
+    await clearTrackedFixtureRows();
     await database!.db.delete(inventoryTransactions);
     await database!.db.delete(goodsReceiptItems);
     await database!.db.delete(goodsReceipts);
@@ -90,30 +110,7 @@ suite('M14 inventory operations PostgreSQL integration', () => {
     await database!.db.delete(permissions);
   });
   afterAll(async () => {
-    await database!.db.delete(auditLogs);
-    await database!.db.delete(foodBatches);
-    await database!.db.delete(inventoryTransactions);
-    await database!.db.delete(goodsReceiptItems);
-    await database!.db.delete(goodsReceipts);
-    await database!.db.delete(purchaseOrderItems);
-    await database!.db.delete(purchaseOrders);
-    await database!.db.delete(stocktakeItems);
-    await database!.db.delete(stocktakes);
-    await database!.db.delete(stockTransferItems);
-    await database!.db.delete(stockTransfers);
-    await database!.db.delete(storeInventory);
-    await database!.db.delete(suppliers);
-    await database!.db.delete(skus);
-    await database!.db.delete(products);
-    await database!.db.delete(bookEditions);
-    await database!.db.delete(books);
-    await database!.db.delete(stores);
-    await database!.db.delete(franchisees);
-    await database!.db.delete(regions);
-    await database!.db.delete(staffAccounts);
-    await database!.db.delete(roles);
-    await database!.db.delete(permissions);
-    await database!.pool.end();
+    await owned?.stop();
   });
 
   async function seed() {
@@ -263,6 +260,7 @@ suite('M14 inventory operations PostgreSQL integration', () => {
     await database!.db
       .insert(staffDataScopes)
       .values({ staffAccountId: account!.id, scopeType: scope.type, scopeId: scope.id });
+    fixtureStaffIds.add(account!.id);
     return { id: account!.id, token: sessions.issue(account!.id).token };
   }
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -496,14 +494,18 @@ suite('M14 inventory operations PostgreSQL integration', () => {
       type: 'STORE',
       id: d.storeB.id,
     });
-    await database!.db.insert(foodBatches).values({
-      storeId: d.storeA.id,
-      skuId: d.skuA.id,
-      lotCode: `FOOD-${crypto.randomUUID()}`,
-      expiresOn: '2030-01-01',
-      onHand: 1,
-      createdByStaffAccountId: operator.id,
-    });
+    const [foodBatch] = await database!.db
+      .insert(foodBatches)
+      .values({
+        storeId: d.storeA.id,
+        skuId: d.skuA.id,
+        lotCode: `FOOD-${crypto.randomUUID()}`,
+        expiresOn: '2030-01-01',
+        onHand: 1,
+        createdByStaffAccountId: operator.id,
+      })
+      .returning({ id: foodBatches.id });
+    fixtureFoodBatchIds.add(foodBatch!.id);
     const app = makeApp();
     for (const initialQuantity of [0, 3]) {
       const response = await app.inject({

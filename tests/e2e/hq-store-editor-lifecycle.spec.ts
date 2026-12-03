@@ -102,7 +102,10 @@ test('HQ store save cannot be dismissed or switched while in flight', async ({ p
       previewStarted();
       await previewGate;
       return route.fulfill({
-        json: { impact: { sharedFields: [], affectedStoreCount: 0, affectedStoreIds: [] }, previewToken: null },
+        json: {
+          impact: { sharedFields: [], affectedStoreCount: 0, affectedStoreIds: [] },
+          previewToken: null,
+        },
       });
     }
     if (path.endsWith(`/items/${ids.sku}`) && method === 'PATCH') {
@@ -123,7 +126,10 @@ test('HQ store save cannot be dismissed or switched while in flight', async ({ p
   await expect(page.getByRole('button', { name: '关闭总部商品编辑' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
-  await page.locator('.catalog-editor-overlay').last().click({ position: { x: 5, y: 5 } });
+  await page
+    .locator('.catalog-editor-overlay')
+    .last()
+    .click({ position: { x: 5, y: 5 } });
   await expect(dialog).toBeVisible();
 
   releasePreview();
