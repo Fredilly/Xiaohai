@@ -165,6 +165,8 @@ suite('Meiping review staging PostgreSQL integration', () => {
       blockingRows: 0,
       saleBlockedRows: 0,
       assumedInventoryRows: 1,
+      sourceCountRows: 0,
+      invalidSourceCountRows: 0,
       plannedInventoryTotal: 1,
       rows: [row],
       exceptionReportCsv: '',

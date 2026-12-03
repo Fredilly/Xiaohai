@@ -1,8 +1,14 @@
 import type { Animation } from '@xiaohai/contracts/animation';
+import { isPublicAiCreationEnabled } from '../../config';
 import { listAnimations } from '../../services/animation';
 
 Page({
-  data: { loading: true, error: '', animations: [] as Animation[] },
+  data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
+    loading: true,
+    error: '',
+    animations: [] as Animation[],
+  },
   onShow() {
     void this.load();
   },

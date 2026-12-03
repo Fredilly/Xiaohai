@@ -15,6 +15,9 @@ export type StoreMeipingPreflight = {
   blockingRows: number;
   saleBlockedRows: number;
   assumedInventoryRows: number;
+  sourceCountRows: number;
+  invalidSourceCountRows: number;
+  plannedInventoryTotal: number;
   inventoryApproval: 'PENDING_ADMIN_REVIEW';
 };
 
@@ -27,6 +30,8 @@ const reportCounts = [
   'blockingRows',
   'saleBlockedRows',
   'assumedInventoryRows',
+  'sourceCountRows',
+  'invalidSourceCountRows',
 ] as const;
 
 function parseReport(value: unknown, storeId: string): StoreMeipingPreflight {
@@ -47,7 +52,12 @@ function parseReport(value: unknown, storeId: string): StoreMeipingPreflight {
       (data.exceptionRows as number) !==
       data.totalRows ||
     (data.blockingRows as number) > (data.exceptionRows as number) ||
-    data.assumedInventoryRows !== data.totalRows
+    !Number.isSafeInteger(data.plannedInventoryTotal) ||
+    (data.plannedInventoryTotal as number) < 0 ||
+    (data.assumedInventoryRows as number) +
+      (data.sourceCountRows as number) +
+      (data.invalidSourceCountRows as number) !==
+      data.totalRows
   )
     throw new Error('INVALID_PREFLIGHT_RESPONSE');
   return data as StoreMeipingPreflight;

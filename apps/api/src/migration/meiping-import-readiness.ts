@@ -1,8 +1,13 @@
 import type { MeipingPreflightReport, MeipingPreflightRow } from './meiping-preflight.js';
 
+export type MeipingCreateDraftDecision = {
+  sourceRowNumber: number;
+  action: 'CREATE_DRAFT';
+  countedQuantity: number;
+};
+
 export type MeipingReviewDecision =
-  | { sourceRowNumber: number; action: 'CREATE_DRAFT'; countedQuantity: number }
-  | { sourceRowNumber: number; action: 'EXCLUDE'; reason: string };
+  MeipingCreateDraftDecision | { sourceRowNumber: number; action: 'EXCLUDE'; reason: string };
 
 export type MeipingReviewIssue = { code: string; sourceRowNumber?: number };
 
@@ -51,6 +56,30 @@ function canPlanDraft(row: MeipingPreflightRow): boolean {
     price <= MAX_INTEGER &&
     Object.values(row.sourceIdentifiers).some(Boolean)
   );
+}
+
+/**
+ * Converts an explicitly counted source column into per-row draft decisions.
+ * This is only preparation: every decision still goes through the authenticated
+ * review session, independent approval and guarded apply path.
+ */
+export function buildMeipingSourceCountDecisions(
+  report: MeipingPreflightReport,
+): MeipingCreateDraftDecision[] {
+  return report.rows
+    .filter((row) => row.inventoryBasis === 'SOURCE_PHYSICAL_COUNT')
+    .filter((row) => canPlanDraft(row))
+    .filter(
+      (row) =>
+        Number.isSafeInteger(row.plannedInventory) &&
+        row.plannedInventory >= 0 &&
+        row.plannedInventory <= MAX_INTEGER,
+    )
+    .map((row) => ({
+      sourceRowNumber: row.sourceRowNumber,
+      action: 'CREATE_DRAFT' as const,
+      countedQuantity: row.plannedInventory,
+    }));
 }
 
 /**

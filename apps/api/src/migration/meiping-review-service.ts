@@ -12,7 +12,11 @@ import {
   type createDatabase,
 } from '@xiaohai/db';
 import type { MeipingPreflightReport } from './meiping-preflight.js';
-import { buildMeipingReviewPlan, type MeipingReviewDecision } from './meiping-import-readiness.js';
+import {
+  buildMeipingReviewPlan,
+  buildMeipingSourceCountDecisions,
+  type MeipingReviewDecision,
+} from './meiping-import-readiness.js';
 
 type Database = ReturnType<typeof createDatabase>['db'];
 
@@ -195,6 +199,12 @@ export class MeipingReviewService {
 
   async listRows(id: string, storeId: string, offset: number, limit: number) {
     const { session, report } = await this.load(id, storeId);
+    const sourceCounts = new Map(
+      buildMeipingSourceCountDecisions(report).map((decision) => [
+        decision.sourceRowNumber,
+        decision.countedQuantity,
+      ]),
+    );
     const page = report.rows.slice(offset, offset + limit);
     const rowNumbers = page.map((row) => row.sourceRowNumber);
     const saved =
@@ -291,6 +301,9 @@ export class MeipingReviewService {
         normalized: row.normalized,
         issueCodes: row.issues.map((issue) => issue.code),
         saleBlocked: row.saleBlocked.length > 0,
+        // Prefill only from an explicit source count; never from the legacy
+        // one-per-row assumption. The reviewer still saves each decision.
+        sourceCountQuantity: sourceCounts.get(row.sourceRowNumber) ?? null,
         decision: decisionsByRow.get(row.sourceRowNumber) ?? null,
         decisionHistory: (decisionHistoryByRow.get(row.sourceRowNumber) ?? []).map((item) => ({
           sourceRowNumber: item.sourceRowNumber,

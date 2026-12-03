@@ -20,8 +20,8 @@ export type MeipingPreflightRow = {
     publisher: string | null;
     priceMinor: number | null;
   };
-  plannedInventory: 1;
-  inventoryBasis: 'ASSUMED_PENDING_STOCKTAKE';
+  plannedInventory: number;
+  inventoryBasis: MeipingParsedRow['inventoryBasis'];
   matchStatus: 'MATCHED_BY_EXPLICIT_ISBN' | 'UNMATCHED_REVIEW';
   disposition: 'MATCHED' | 'CREATE_CANDIDATE' | 'REVIEW' | 'REJECTED' | 'DUPLICATE';
   issues: MeipingPreflightIssue[];
@@ -44,6 +44,8 @@ export type MeipingPreflightReport = {
   blockingRows: number;
   saleBlockedRows: number;
   assumedInventoryRows: number;
+  sourceCountRows: number;
+  invalidSourceCountRows: number;
   plannedInventoryTotal: number;
   rows: MeipingPreflightRow[];
   exceptionReportCsv: string;
@@ -212,8 +214,13 @@ export function buildMeipingPreflight(
         publisher: base.normalized.publisher,
         priceMinor: base.normalized.priceMinor,
       },
-      plannedInventory: 1 as const,
-      inventoryBasis: 'ASSUMED_PENDING_STOCKTAKE' as const,
+      plannedInventory:
+        base.normalized.inventory !== null &&
+        Number.isSafeInteger(base.normalized.inventory) &&
+        base.normalized.inventory >= 0
+          ? base.normalized.inventory
+          : 0,
+      inventoryBasis: sourceRow.inventoryBasis,
       matchStatus: options.matchedRowNumbers?.has(sourceRow.sourceRowNumber)
         ? ('MATCHED_BY_EXPLICIT_ISBN' as const)
         : ('UNMATCHED_REVIEW' as const),
@@ -242,8 +249,15 @@ export function buildMeipingPreflight(
     metadataWarningRows: resultRows.filter((row) => row.metadataWarnings.length > 0).length,
     blockingRows: resultRows.filter((row) => row.blockingIssues.length > 0).length,
     saleBlockedRows: resultRows.filter((row) => row.saleBlocked.length > 0).length,
-    assumedInventoryRows: resultRows.length,
-    plannedInventoryTotal: resultRows.length,
+    assumedInventoryRows: resultRows.filter(
+      (row) => row.inventoryBasis === 'ASSUMED_PENDING_STOCKTAKE',
+    ).length,
+    sourceCountRows: resultRows.filter((row) => row.inventoryBasis === 'SOURCE_PHYSICAL_COUNT')
+      .length,
+    invalidSourceCountRows: resultRows.filter(
+      (row) => row.inventoryBasis === 'SOURCE_COUNT_INVALID',
+    ).length,
+    plannedInventoryTotal: resultRows.reduce((sum, row) => sum + row.plannedInventory, 0),
     rows: resultRows,
     exceptionReportCsv: exceptionCsv(
       issueRows.map((row) => ({

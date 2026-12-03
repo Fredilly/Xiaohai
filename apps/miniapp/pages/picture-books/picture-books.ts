@@ -1,9 +1,11 @@
 import type { PictureBook } from '@xiaohai/contracts/picture-book';
+import { isPublicAiCreationEnabled } from '../../config';
 import { consumerToken } from '../../services/consumer-session';
 import { PictureBookApiError, listPictureBooks } from '../../services/picture-book';
 
 Page({
   data: {
+    aiCreationEnabled: isPublicAiCreationEnabled(),
     loading: true,
     error: '',
     needsLogin: false,

@@ -1,5 +1,10 @@
+import { readFile } from 'node:fs/promises';
 import * as XLSX from '@stackline/xlsx';
 import { describe, expect, it } from 'vitest';
+import {
+  buildMeipingReviewPlan,
+  buildMeipingSourceCountDecisions,
+} from '../src/migration/meiping-import-readiness.js';
 import { buildMeipingPreflight } from '../src/migration/meiping-preflight.js';
 import {
   exceptionCsv,
@@ -327,6 +332,9 @@ describe('Meiping workbook parser and dry-run preflight', () => {
     expect(east.sourceStoreId).not.toBe(south.sourceStoreId);
     expect(east.rows[0]!.inventoryBasis).toBe('ASSUMED_PENDING_STOCKTAKE');
     expect(east.inventoryApproval).toBe('PENDING_ADMIN_REVIEW');
+    expect(east.assumedInventoryRows).toBe(1);
+    expect(east.sourceCountRows).toBe(0);
+    expect(east.invalidSourceCountRows).toBe(0);
     expect(east.plannedInventoryTotal).toBe(1);
     expect(east.rows[0]!.issues.map((item) => item.code)).toContain('ZERO_PRICE');
   });
@@ -340,4 +348,108 @@ describe('Meiping workbook parser and dry-run preflight', () => {
     expect(sourceChecksum(first)).toBe(sourceChecksum(second));
     expect(sourceChecksum(first)).toHaveLength(64);
   });
+
+  it('carries an explicit physical-count column through preflight without changing no-count files', () => {
+    const countHeaders = [...headers, '盘点库存'];
+    const parsed = parseMeipingWorkbook(
+      workbookBuffer([
+        countHeaders,
+        ['M-010', 'OWN-010', '绘本A', '作者', '出版社', '10', '690000000010', '图书', 2],
+        ['M-011', 'OWN-011', '绘本B', '作者', '出版社', '10', '690000000011', '图书', 1],
+        ['M-012', 'OWN-012', '绘本C', '作者', '出版社', '10', '690000000012', '图书', 4],
+      ]),
+    );
+    expect(parsed.rows.map((row) => row.countedQuantity)).toEqual([2, 1, 4]);
+    expect(parsed.rows.every((row) => row.inventoryBasis === 'SOURCE_PHYSICAL_COUNT')).toBe(true);
+    const report = buildMeipingPreflight(parsed.rows, {
+      storeId: 'store-east-test',
+      storeCode: 'TEST-EAST',
+    });
+    expect(report.rows.map((row) => row.plannedInventory)).toEqual([2, 1, 4]);
+    expect(report.createCandidateRows).toBe(3);
+    expect(report.assumedInventoryRows).toBe(0);
+    expect(report.sourceCountRows).toBe(3);
+    expect(report.invalidSourceCountRows).toBe(0);
+    expect(report.plannedInventoryTotal).toBe(7);
+  });
+
+  it('blocks an explicit but invalid physical count instead of assuming one unit', () => {
+    const parsed = parseMeipingWorkbook(
+      workbookBuffer([
+        [...headers, '盘点库存'],
+        ['M-013', 'OWN-013', '非法数量', '作者', '出版社', '10', '690000000013', '图书', 'abc'],
+      ]),
+    );
+    expect(parsed.rows[0]).toMatchObject({
+      countedQuantity: null,
+      inventoryBasis: 'SOURCE_COUNT_INVALID',
+    });
+    const report = buildMeipingPreflight(parsed.rows, {
+      storeId: 'store-east-test',
+      storeCode: 'TEST-EAST',
+    });
+    expect(report.rows[0]!.issues.map((item) => item.code)).toContain('INVENTORY_INVALID');
+    expect(report.blockingRows).toBe(1);
+    expect(report.invalidSourceCountRows).toBe(1);
+    expect(report.assumedInventoryRows).toBe(0);
+    expect(report.plannedInventoryTotal).toBe(0);
+  });
+
+  it('accepts an explicit zero count without creating a zero-price exception', () => {
+    const parsed = parseMeipingWorkbook(
+      workbookBuffer([
+        [...headers, '盘点库存'],
+        ['M-014', 'OWN-014', '零库存', '作者', '出版社', '10', '690000000014', '图书', 0],
+      ]),
+    );
+    const report = buildMeipingPreflight(parsed.rows, {
+      storeId: 'store-east-test',
+      storeCode: 'TEST-EAST',
+    });
+    expect(report.rows[0]!.plannedInventory).toBe(0);
+    expect(report.plannedInventoryTotal).toBe(0);
+    expect(report.blockingRows).toBe(0);
+    expect(report.saleBlockedRows).toBe(0);
+  });
+
+  it.skipIf(!process.env.MEIPING_EAST_CONTRACT_WORKBOOK)(
+    'reconciles the protected East Gate converted workbook to 924 SKUs / 982 books',
+    async () => {
+      const buffer = await readFile(process.env.MEIPING_EAST_CONTRACT_WORKBOOK!);
+      const checksum = sourceChecksum(buffer);
+      expect(checksum).toBe('ba174e3c14f0629235440b2e1fa5eb05d8ab458838869ec08f73d355256553f8');
+      const parsed = parseMeipingWorkbook(buffer);
+      const report = buildMeipingPreflight(parsed.rows, {
+        storeId: 'UNCONFIRMED_PENDING_FORMAL_EAST_STORE_ID',
+        storeCode: 'UNCONFIRMED_PENDING_FORMAL_EAST_STORE_CODE',
+        // The checksum is added by the route, not by the offline CLI.
+      });
+      report.sourceChecksum = checksum;
+      expect(report).toMatchObject({
+        totalRows: 924,
+        createCandidateRows: 924,
+        exceptionRows: 0,
+        blockingRows: 0,
+        saleBlockedRows: 0,
+        metadataWarningRows: 385,
+        assumedInventoryRows: 0,
+        sourceCountRows: 924,
+        invalidSourceCountRows: 0,
+        plannedInventoryTotal: 982,
+      });
+      expect(report.rows.every((row) => row.disposition === 'CREATE_CANDIDATE')).toBe(true);
+      const decisions = buildMeipingSourceCountDecisions(report);
+      expect(decisions).toHaveLength(924);
+      expect(decisions.reduce((sum, decision) => sum + decision.countedQuantity, 0)).toBe(982);
+      const plan = buildMeipingReviewPlan(report, {
+        storeId: report.sourceStoreId,
+        expectedChecksum: checksum,
+        decisions,
+      });
+      expect(plan.status).toBe('REVIEW_INPUT_COMPLETE');
+      expect(plan.countedQuantityTotal).toBe(982);
+      expect(plan.draftCatalogRows).toHaveLength(924);
+      expect(plan.issues).toEqual([]);
+    },
+  );
 });
