@@ -32,7 +32,7 @@ integration branch is not part of the candidate.
 | --- | --- | --- |
 | #32 | Development/trial upload, corrected launch path, extensive DevTools simulator flows and f52 business read-only evidence exist. | Exact R2 release candidate on representative iOS and Android, normal/weak/offline recovery, production-domain operation, privacy/location behavior, and final upload evidence remain unverified. |
 | #33 | Candidate production mapping is no longer `api.example.invalid`; release maps to `https://api.pamboo.asia`. | Production subject/category/filing, domain allowlists, privacy declaration, customer service/content safety, isolated production data services/secrets/backups/monitoring and human sign-off remain. On 2026-12-03, DNS resolved `api.pamboo.asia` to `47.238.143.29`, but TLS negotiation returned alert 80 with no peer certificate; `/health` and `/ready` therefore could not be reached. P0 STOP for formal Mini Program release. |
-| #34 | The repository contains guarded preflight, review/correction, independent approval, idempotent apply, `INITIAL_MIGRATION`, batch status and reconciliation paths. East-store old-book source preparation is owner-reported complete. | Exact source archive/checksum and dry-run/reconciliation output were not found in the protected f52 ReleaseAssets search and remain NOT VERIFIED here. Final Meiping freeze/export, exception resolution, import and store reconciliation require a separate owner-approved cutover. New self-published books are deliberately deferred. |
+| #34 | The repository contains guarded preflight, review/correction, independent approval, idempotent apply, `INITIAL_MIGRATION`, batch status and reconciliation paths. The East-store workbook is now archived by SHA, contract-converted and offline-preflighted: 924 candidates, 0 blocking rows, 385 metadata-warning rows, and source physical-count candidate 982. | The formal Store UUID/code, metadata-warning decisions, final freeze, approval, import and post-import reconciliation remain an Owner-authorized cutover. The parser's 924-row assumed quantity is not the 982-book source count. Zero-price and self-published deferred sheets remain excluded. |
 | #35 | No formal release step should be inferred from Staging success. | Exact-candidate upload, WeChat review result, human release approval, full/staged publication choice, production smoke and monitoring remain. |
 | #70 | Curated BOS v2 assets and fallbacks have code/simulator evidence; no credentials are in the Mini Program. | Confirm `xiaohai-prod-assets.cd.bcebos.com` in the applicable WeChat domain configuration and complete actual catalog/CMS image plus representative real-device/weak-network acceptance. Dynamic business images remain a separate data/BOS gate. |
 | #116 | Old 4fa Web metadata drift and the later f52 four-component Staging activation are complete; do not repeat them. | Keep the board open only for still-open production, device, migration and final-release gates. It is not evidence of production readiness. |
@@ -169,11 +169,18 @@ corrections, separate preview/approve/execute permissions, guarded idempotent
 apply, `INITIAL_MIGRATION` transactions and reconciliation. It does not import
 members, historical orders, finance, rentals, suppliers or commissions.
 
-The prepared East candidate cannot be promoted solely from the statement that
-it exists. Before #34 execution, bind its exact archive SHA, source row count,
-store ID, dry-run report, unresolved exception count, reviewed decisions,
-expected SKU/quantity totals and reconciliation plan. Freeze/export/import and
-source-of-truth cutover remain owner-authorized operations.
+The protected source SHA-256 is
+`af1facec27dc6850650bc9c28a0ec5357c191dfbdd89d5ecd27b55a7553c2a5b`.
+Because the source first sheet is a summary while the existing parser reads only
+the first sheet, a protected one-sheet contract copy was produced. Its SHA-256
+is `ba174e3c14f0629235440b2e1fa5eb05d8ab458838869ec08f73d355256553f8`.
+Offline preflight produced 924 create candidates, 0 blocking rows, 385
+metadata-warning rows and no database write. Source reconciliation is 1,004 raw
+records / 1,140 books: 924 import candidates / 982 books, 6 zero-price deferred
+/ 6 books, and 23 self-published deferred / 152 books. Before #34 execution,
+bind the formal Store ID/code, review metadata warnings, freeze the source and
+authorize import plus post-import reconciliation. Do not substitute the
+parser's assumed 924 inventory total for the source count 982.
 
 ## 6. Future Store conclusion
 
@@ -200,8 +207,11 @@ code/review/release cycle; ordinary Store growth does not.
 3. **WeChat administrator:** verify subject/category/filing, legal AppID,
    request/download/media domains, privacy guide, reviewer account, upload,
    review and final publication choice.
-4. **#208 Owner:** decide the already submitted minimal Staff bootstrap request
-   before dual-store write UAT; this document does not duplicate it.
+4. **#208 Fred + Owner:** review exact one-shot initializer SHA
+   `6022019067d685f8715b4668a3a1ed39cc8062db5a1727f46b8c15b8aff1ed8d`,
+   then authorize exact actor/store/account inputs, bounded two-store UAT and the
+   same tool's RETIRE cleanup. Its isolated PostgreSQL checks are 3/3 PASS; no
+   Staging write has occurred.
 5. **Migration owner/store operator:** provide the protected East candidate
    location and exact checksum/report totals, then separately authorize the #34
    freeze/import/reconciliation window.

@@ -10,6 +10,7 @@
     "finance:backfill": "node --env-file ../../.env --conditions=development --import tsx/esm src/finance/backfill.ts",
     "meiping:preflight": "node --conditions=development --import tsx/esm src/migration/meiping-preflight-cli.ts",
     "seed:local-staff": "node --env-file ../../.env --conditions=development --import tsx/esm src/dev/seed-local-staff-cli.ts",
+    "uat:two-store-bootstrap": "node --conditions=development --import tsx/esm src/operations/two-store-uat-bootstrap.ts",
     "lint": "eslint src test",
     "start": "node dist/server.js",
     "test": "vitest run --exclude '**/*.integration.test.ts'",

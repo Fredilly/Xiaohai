@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "status": "PREPARED_TESTED_NOT_LIVE_AUTHORIZED",
+  "designApprovalCommentId": 7367127301,
+  "implementation": {
+    "path": "apps/api/src/operations/two-store-uat-bootstrap.ts",
+    "sha256": "6022019067d685f8715b4668a3a1ed39cc8062db5a1727f46b8c15b8aff1ed8d",
+    "packageCommand": "pnpm --filter @xiaohai/api uat:two-store-bootstrap",
+    "roleKey": "UAT_TWO_STORE_OPERATOR_V1",
+    "permissionKeys": [
+      "catalog.edit",
+      "inventory.adjust",
+      "inventory.read",
+      "inventory.receive",
+      "inventory.stocktake",
+      "stores.read"
+    ],
+    "identities": {
+      "roleCount": 1,
+      "accountCount": 2,
+      "scope": "one STORE scope per account",
+      "globalForStoreAccounts": false
+    }
+  },
+  "cleanup": {
+    "sameImplementation": true,
+    "action": "RETIRE",
+    "deletesAccountsOrAudit": false,
+    "disablesAccounts": true,
+    "rotatesSessionVersion": true,
+    "validatesExactRolePermissionScopeAndStoreBinding": true
+  },
+  "guards": {
+    "stagingOnly": true,
+    "loopbackDatabaseTunnelRequired": true,
+    "expectedDatabaseNameRequired": true,
+    "freshApprovalCommentIdRequired": true,
+    "executionIdRequired": true,
+    "actorMustBeEnabledGlobalStaffManager": true,
+    "sharedRbacAdvisoryLock": true,
+    "separateBootstrapAdvisoryLock": true,
+    "existingRoleOrAccountConflictStops": true,
+    "activeDistinctStoreIdsRequired": true,
+    "passwordsReadFromEnvironmentAndNeverPrinted": true
+  },
+  "isolatedValidation": {
+    "testPath": "apps/api/test/two-store-uat-bootstrap.integration.test.ts",
+    "testSha256": "fbccd24c100a349291e86d67adf58914a52fbe6b28a4ad121e0717336fc349db",
+    "postgresImage": "postgres:16-alpine",
+    "postgresImageId": "sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab",
+    "databaseBinding": "127.0.0.1 ephemeral port",
+    "databaseStorage": "tmpfs",
+    "result": "PASS",
+    "testsPassed": 3,
+    "testsFailed": 0,
+    "temporaryContainerRemoved": true
+  },
+  "liveExecution": {
+    "authorized": false,
+    "performed": false,
+    "requiredNext": "Fred reviews the exact implementation SHA and Owner authorizes exact store UUIDs, actor UUID, login identifiers, approval comment, maintenance/UAT window, provision action, bounded UAT, and RETIRE cleanup."
+  }
+}

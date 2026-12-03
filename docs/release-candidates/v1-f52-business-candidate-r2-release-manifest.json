@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "status": "PREPARED_NOT_RELEASE_AUTHORIZED",
   "baseCommit": "f52b306bb74bd7b91f38eb08b6cdc613bb2d518b",
   "deliveryCommit": "a65359dfc29007230032ea86e6a492509746adb1",
@@ -28,6 +28,58 @@
     "actualCodeCommit": null,
     "status": "NOT_RUN",
     "reason": "An actual-code commit/PR with the exact candidate tree requires authorization. The a65359df documentation/integration run is not candidate CI."
+  },
+  "localEvidence": {
+    "status": "LOCAL_ONLY_NOT_FORMAL_CI_NOT_RELEASE_AUTHORIZED",
+    "protectedAssetDirectory": "final-candidate-r2-e0fde3d1aa0bc4135a346b16858baabe00ef0771-20261203T042416Z",
+    "receiptSha256": "e2178621d66551818d9eb7c00068be94c94d89cbefac5ab3329bf916130d1361",
+    "sha256SumsSha256": "24661ef0cca762c3f5c12068afb09991178f121507af4277876466d3e4670b93",
+    "api": {
+      "archiveSha256": "63e12701910d141666f7dce492bb3d21adec9c3f08067f3c1ca86b22f70bf971",
+      "tarballDigest": "sha256:5fe5e5552550691b984e4813ebb23b37c298410b7ec48aa5d778b1f0c9cdbf48",
+      "configDigest": "sha256:dbe6d13ef6278693226bdb52bb485d65b7fa92df02c89d895b9f57bf39d9b586",
+      "platform": "linux/amd64",
+      "tarballValidation": "PASS"
+    },
+    "worker": {
+      "archiveSha256": "e6167e81e59e043ce0ffc94bbcd8ffda15497cddc7a92278e7fe94b54e2b6d47",
+      "tarballDigest": "sha256:7317975100d26c31398ef62d931b2cbd8e3662f8bb944e0c6de2e5eded3c9414",
+      "configDigest": "sha256:8a340d1694e8f8c2de83a96a21b02af4ab518834a3a11ec21857d153c27269cd",
+      "platform": "linux/amd64",
+      "tarballValidation": "PASS"
+    },
+    "storeWebArchiveSha256": "915325941762cfb08a2955cb84e381f387b76b4df8a35bb55956964ea326de32",
+    "hqWebArchiveSha256": "6cd16bdd4731345442a7ee9f147182af829251cd5e9cd2da3606062ebb1c1e67",
+    "miniappSourceArchiveSha256": "32ca98b5077f0424eabc2b1212f0828f0af53f7f7e09dd439287507988d5715c",
+    "dockerBuildDeviation": {
+      "originalDockerfileSha256": "10b24f86b75342dc27bba65a0f3f6c0aa15d2765eab710377c72097a47e0971b",
+      "effectiveLocalDockerfileSha256": "c3328a058e7b5d8295ede456fa4c48550b05c42dc80452c69dd4a8794f83f819",
+      "reason": "BuildKit syntax frontend fetch timed out; the local-only build removed only the syntax directive and used the cached pinned base with --pull=false.",
+      "formalCiRequirement": "Rebuild from the original Dockerfile. Do not promote these local archives as formal release artifacts."
+    },
+    "eastStoreOfflinePreflight": {
+      "sourceWorkbookSha256": "af1facec27dc6850650bc9c28a0ec5357c191dfbdd89d5ecd27b55a7553c2a5b",
+      "convertedWorkbookSha256": "ba174e3c14f0629235440b2e1fa5eb05d8ab458838869ec08f73d355256553f8",
+      "preflightReportSha256": "8fb3b61e2ff0a2550e5f3576493e0b6f6ddfa8d9c1ad087d57ce361510a9e7d4",
+      "candidateRows": 924,
+      "createCandidateRows": 924,
+      "blockingRows": 0,
+      "metadataWarningRows": 385,
+      "sourcePhysicalCountCandidate": 982,
+      "parserAssumedInventoryTotal": 924,
+      "importExecuted": false
+    },
+    "productionTls": {
+      "checkedAtUtc": "2026-12-03T07:16:34Z",
+      "evidenceSha256": "7ade2683515c7f6f6dfe4608c00a52d90f6a4a70dbc223fd8436edc158068e1a",
+      "status": "FAIL_NO_PEER_CERTIFICATE"
+    },
+    "twoStoreUatBootstrap": {
+      "implementationSha256": "6022019067d685f8715b4668a3a1ed39cc8062db5a1727f46b8c15b8aff1ed8d",
+      "manifestSha256": "470fe8dcad5067938cca0d5e95c5e715448374e500603ac208fa4bff29b3bcb3",
+      "isolatedTests": "3/3 PASS",
+      "liveExecutionAuthorized": false
+    }
   },
   "artifacts": {
     "apiImage": null,
