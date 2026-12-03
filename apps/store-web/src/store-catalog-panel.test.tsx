@@ -5,12 +5,18 @@ import {
   StoreCatalogDraftCreateForm,
   StoreCatalogEditForm,
   StoreCatalogPanel,
+  canSubmitStoreCatalogChange,
   changedStoreBookFields,
   parseStorePriceToMinor,
   productStatus,
   skuStatus,
 } from './store-catalog-panel';
 describe('Store catalog direct-edit module', () => {
+  it('blocks repeated draft and edit submissions while a write is pending', () => {
+    expect(canSubmitStoreCatalogChange(false)).toBe(true);
+    expect(canSubmitStoreCatalogChange(true)).toBe(false);
+  });
+
   it('remounts the entire editor session on a store or login switch', () => {
     const props = {
       token: 'session-a',

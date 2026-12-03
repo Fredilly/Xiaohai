@@ -106,7 +106,7 @@ describe('inventory book-search weak-network and permission recovery (#32/#70)',
           resolveOld = resolve;
         }),
     );
-    read.mockResolvedValueOnce([inventoryItem('new', 'https://bos.invalid/new.jpg')] as never);
+    read.mockResolvedValueOnce([inventoryItem('new', 'https://cdn.example.com/new.jpg')] as never);
     const search = page();
     search.data.query = 'old';
     const oldSearch = search.submitSearch();
@@ -116,7 +116,7 @@ describe('inventory book-search weak-network and permission recovery (#32/#70)',
     await oldSearch;
 
     expect(search.data.items).toMatchObject([
-      { key: 'sku-new:store-new', displayCoverUrl: 'https://bos.invalid/new.jpg' },
+      { key: 'sku-new:store-new', displayCoverUrl: 'https://cdn.example.com/new.jpg' },
     ]);
     expect(search.data.errorMessage).toBe('');
     expect(search.data.loading).toBe(false);

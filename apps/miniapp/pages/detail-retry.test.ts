@@ -103,24 +103,30 @@ describe('detail pages retry their original data reads', () => {
     mocks.getProduct.mockResolvedValueOnce({
       id: 'product-1',
       name: '真实商品',
-      coverUrl: 'https://bos.invalid/new-cover.jpg',
+      coverUrl: 'https://cdn.example.com/new-cover.jpg',
       skus: [{ id: 'sku-1', priceMinor: 999 }],
     });
     await product.load?.call(product, 'product-1');
 
     const imageError = (id: string, src: string) =>
       ({ currentTarget: { dataset: { id, src } } }) as unknown as WechatMiniprogram.TouchEvent;
-    product.coverError?.call(product, imageError('product-1', 'https://bos.invalid/old-cover.jpg'));
     product.coverError?.call(
       product,
-      imageError('other-product', 'https://bos.invalid/new-cover.jpg'),
+      imageError('product-1', 'https://cdn.example.com/old-cover.jpg'),
+    );
+    product.coverError?.call(
+      product,
+      imageError('other-product', 'https://cdn.example.com/new-cover.jpg'),
     );
     expect(product.data.product).toMatchObject({
       id: 'product-1',
-      displayCoverUrl: 'https://bos.invalid/new-cover.jpg',
+      displayCoverUrl: 'https://cdn.example.com/new-cover.jpg',
     });
 
-    product.coverError?.call(product, imageError('product-1', 'https://bos.invalid/new-cover.jpg'));
+    product.coverError?.call(
+      product,
+      imageError('product-1', 'https://cdn.example.com/new-cover.jpg'),
+    );
     expect(product.data.product).toMatchObject({
       id: 'product-1',
       displayCoverUrl: '',

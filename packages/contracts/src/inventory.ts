@@ -91,6 +91,39 @@ export type InventoryAvailability = z.infer<typeof inventoryAvailabilitySchema>;
 export type PublicInventoryQuery = z.infer<typeof publicInventoryQuerySchema>;
 export type PublicInventoryItem = z.infer<typeof publicInventoryItemSchema>;
 
+// Public, store-scoped non-book catalog. Keep this separate from the existing
+// /inventory/books response: rental/book-search callers require book metadata.
+export const publicStoreProductQuerySchema = z
+  .object({
+    storeId: z.uuid(),
+    skuId: optionalUuid,
+    q: optionalQueryText,
+    limit: optionalNumber(z.number().int().min(1).max(100)),
+  })
+  .strict();
+
+export const publicStoreProductItemSchema = z.object({
+  storeId: z.uuid(),
+  product: z.object({
+    id: z.uuid(),
+    name: z.string(),
+    coverUrl: z.string().nullable(),
+  }),
+  sku: z.object({
+    id: z.uuid(),
+    code: z.string(),
+    name: z.string(),
+    priceMinor: moneyMinorSchema,
+  }),
+  stock: z.object({ available: z.number().int().nonnegative() }),
+  sellAvailable: z.boolean(),
+});
+export const publicStoreProductResponseSchema = z.object({
+  items: z.array(publicStoreProductItemSchema),
+});
+export type PublicStoreProductQuery = z.infer<typeof publicStoreProductQuerySchema>;
+export type PublicStoreProductItem = z.infer<typeof publicStoreProductItemSchema>;
+
 const shortText = z.string().trim().min(1).max(120);
 const optionalText = z.string().trim().max(500).nullable().optional();
 const positiveQuantity = z.number().int().positive().max(1_000_000);

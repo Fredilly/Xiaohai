@@ -48,6 +48,39 @@ describe('book-search cover display', () => {
     ).toBe('');
   });
 
+  it('never forwards private, signed, or insecure image URLs from historical inventory records', () => {
+    const unsafeUrls = [
+      'http://cdn.example.com/old-cover.jpg',
+      'https://localhost/private-cover.jpg',
+      'https://10.0.0.1/private-cover.jpg',
+      'https://cdn.example.com/signed.jpg?signature=secret',
+      'file:///private/cover.jpg',
+    ];
+    for (const url of unsafeUrls) {
+      expect(
+        resolveBookSearchCover({ book: { title: 'Unknown Book' }, product: { coverUrl: url } }),
+      ).toBe('');
+    }
+  });
+
+  it('uses an approved editorial cover if an old API image URL is unusable', () => {
+    expect(
+      resolveBookSearchCover({
+        book: { title: 'Dinosaurs Need a Big Hand' },
+        product: { coverUrl: 'http://localhost/private.jpg' },
+      }),
+    ).toBe(miniappRemoteAssets.shop.dinosaursNeedBigHandCover);
+  });
+
+  it('preserves safe HTTPS book covers after trimming whitespace', () => {
+    expect(
+      resolveBookSearchCover({
+        book: { title: 'Unknown Book' },
+        product: { coverUrl: ' https://cdn.example.com/public-cover.jpg ' },
+      }),
+    ).toBe('https://cdn.example.com/public-cover.jpg');
+  });
+
   it('clears a failed cover without changing the row data or order', () => {
     const items = [makeItem('sku-1:store-1', failedUrl), makeItem('sku-2:store-2', sharedUrl)];
     const updated = clearFailedBookSearchCover(items, 0, 'sku-1:store-1', failedUrl);

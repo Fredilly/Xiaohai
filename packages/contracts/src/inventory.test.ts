@@ -4,7 +4,12 @@ import {
   createStockTransferRequestSchema,
   inventoryAdjustmentRequestSchema,
   inventoryMutationRequestSchema,
+  inventoryListQuerySchema,
+  openingStockCandidatesQuerySchema,
+  openingStockRegistrationRequestSchema,
   publicInventoryQuerySchema,
+  publicStoreProductQuerySchema,
+  publicStoreProductResponseSchema,
 } from './inventory.js';
 
 describe('M13 inventory contracts', () => {
@@ -38,9 +43,66 @@ describe('M13 inventory contracts', () => {
     expect(publicInventoryQuerySchema.safeParse({ limit: 101 }).success).toBe(false);
   });
 
+  it('accepts exact store-and-SKU reads and rejects an unscoped or malformed SKU', () => {
+    const storeId = '11111111-1111-4111-8111-111111111111';
+    const skuId = '22222222-2222-4222-8222-222222222222';
+    expect(publicInventoryQuerySchema.parse({ storeId, skuId, limit: '2' })).toMatchObject({
+      storeId,
+      skuId,
+      limit: 2,
+    });
+    expect(publicInventoryQuerySchema.safeParse({ skuId }).success).toBe(false);
+    expect(publicInventoryQuerySchema.safeParse({ storeId, skuId: 'wrong' }).success).toBe(false);
+  });
+
   it('rejects unknown availability modes and unknown query keys', () => {
     expect(publicInventoryQuerySchema.safeParse({ availability: 'PICKUP' }).success).toBe(false);
     expect(publicInventoryQuerySchema.safeParse({ unknown: 'value' }).success).toBe(false);
+  });
+});
+
+describe('public per-store merchandise inventory contracts', () => {
+  const storeId = '11111111-1111-4111-8111-111111111111';
+  const skuId = '22222222-2222-4222-8222-222222222222';
+
+  it('requires the store identity and rejects unbounded or extra filters', () => {
+    expect(
+      publicStoreProductQuerySchema.parse({ storeId, skuId, q: '  饼干  ', limit: '2' }),
+    ).toEqual({
+      storeId,
+      skuId,
+      q: '饼干',
+      limit: 2,
+    });
+    for (const invalid of [
+      {},
+      { skuId },
+      { storeId: 'wrong' },
+      { storeId, limit: 101 },
+      { storeId, unknown: true },
+    ]) {
+      expect(publicStoreProductQuerySchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  it('contains only scoped public merchandise fields and rejects negative stock or price', () => {
+    const item = {
+      storeId,
+      product: { id: skuId, name: '饼干', coverUrl: null },
+      sku: { id: skuId, code: 'PACKAGED-001', name: '盒装', priceMinor: 1200 },
+      stock: { available: 2 },
+      sellAvailable: false,
+    };
+    expect(publicStoreProductResponseSchema.safeParse({ items: [item] }).success).toBe(true);
+    expect(
+      publicStoreProductResponseSchema.safeParse({ items: [{ ...item, stock: { available: -1 } }] })
+        .success,
+    ).toBe(false);
+    expect(
+      publicStoreProductResponseSchema.safeParse({
+        items: [{ ...item, sku: { ...item.sku, priceMinor: -1 } }],
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -100,5 +162,33 @@ describe('M14 inventory operation contracts', () => {
         items: [{ skuId: id, quantity: 1 }],
       }).success,
     ).toBe(false);
+  });
+
+  it('bounds first stock registration and prevents client-controlled balances or scopes', () => {
+    const input = {
+      storeId: id,
+      skuId: second,
+      initialQuantity: 0,
+      reason: '首次实盘',
+      idempotencyKey: crypto.randomUUID(),
+    };
+    expect(openingStockRegistrationRequestSchema.safeParse(input).success).toBe(true);
+    for (const initialQuantity of [-1, 1.25, 1_000_001]) {
+      expect(
+        openingStockRegistrationRequestSchema.safeParse({ ...input, initialQuantity }).success,
+      ).toBe(false);
+    }
+    expect(openingStockRegistrationRequestSchema.safeParse({ ...input, onHand: 999 }).success).toBe(
+      false,
+    );
+    expect(
+      openingStockRegistrationRequestSchema.safeParse({ ...input, dataScope: 'GLOBAL' }).success,
+    ).toBe(false);
+    expect(openingStockCandidatesQuerySchema.safeParse({ storeId: id, q: 'SKU' }).success).toBe(
+      true,
+    );
+    expect(openingStockCandidatesQuerySchema.safeParse({ storeId: id, q: '' }).success).toBe(false);
+    expect(inventoryListQuerySchema.safeParse({ storeId: id, q: ' SKU ' }).data?.q).toBe('SKU');
+    expect(inventoryListQuerySchema.safeParse({ storeId: id, q: '' }).success).toBe(false);
   });
 });

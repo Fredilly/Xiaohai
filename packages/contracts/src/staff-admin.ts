@@ -56,9 +56,40 @@ export const staffAdminRoleSchema = z.object({
   displayName: z.string(),
   description: z.string().nullable(),
   permissions: z.array(staffAdminPermissionSchema),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
 });
 
 export const staffAdminRolesResponseSchema = z.object({ items: z.array(staffAdminRoleSchema) });
+
+const staffAdminRoleKeySchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(80)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+const staffAdminRoleNameSchema = z.string().trim().min(1).max(120);
+const staffAdminRoleDescriptionSchema = z.string().trim().max(500).nullable();
+
+export const staffAdminCreateRoleSchema = z
+  .object({
+    key: staffAdminRoleKeySchema,
+    displayName: staffAdminRoleNameSchema,
+    description: staffAdminRoleDescriptionSchema.default(null),
+    permissionIds: z.array(z.uuid()).max(128),
+  })
+  .strict()
+  .superRefine(rejectDuplicatePermissionIds);
+
+export const staffAdminUpdateRoleSchema = z
+  .object({
+    displayName: staffAdminRoleNameSchema,
+    description: staffAdminRoleDescriptionSchema,
+    permissionIds: z.array(z.uuid()).max(128),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
+  .strict()
+  .superRefine(rejectDuplicatePermissionIds);
 
 export const staffAdminCreateAccountSchema = z
   .object({
@@ -75,7 +106,10 @@ export const staffAdminResetPasswordSchema = z
   .strict();
 
 export const staffAdminReplaceRolesSchema = z
-  .object({ roleIds: z.array(z.uuid()).max(32) })
+  .object({
+    roleIds: z.array(z.uuid()).max(32),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
   .strict()
   .superRefine((value, context) => {
     if (new Set(value.roleIds).size !== value.roleIds.length) {
@@ -84,7 +118,10 @@ export const staffAdminReplaceRolesSchema = z
   });
 
 export const staffAdminReplaceDataScopesSchema = z
-  .object({ dataScopes: z.array(staffAdminDataScopeSchema).max(64) })
+  .object({
+    dataScopes: z.array(staffAdminDataScopeSchema).max(64),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
   .strict()
   .superRefine((value, context) => {
     const keys = value.dataScopes.map((scope) => `${scope.type}:${scope.id ?? ''}`);
@@ -112,8 +149,19 @@ export type StaffAdminListQuery = z.infer<typeof staffAdminListQuerySchema>;
 export type StaffAdminAccount = z.infer<typeof staffAdminAccountSchema>;
 export type StaffAdminPermission = z.infer<typeof staffAdminPermissionSchema>;
 export type StaffAdminRole = z.infer<typeof staffAdminRoleSchema>;
+export type StaffAdminCreateRole = z.infer<typeof staffAdminCreateRoleSchema>;
+export type StaffAdminUpdateRole = z.infer<typeof staffAdminUpdateRoleSchema>;
 export type StaffAdminCreateAccount = z.infer<typeof staffAdminCreateAccountSchema>;
 export type StaffAdminSetEnabled = z.infer<typeof staffAdminSetEnabledSchema>;
 export type StaffAdminResetPassword = z.infer<typeof staffAdminResetPasswordSchema>;
 export type StaffAdminReplaceRoles = z.infer<typeof staffAdminReplaceRolesSchema>;
 export type StaffAdminReplaceDataScopes = z.infer<typeof staffAdminReplaceDataScopesSchema>;
+
+function rejectDuplicatePermissionIds(
+  value: { permissionIds: string[] },
+  context: z.RefinementCtx,
+) {
+  if (new Set(value.permissionIds).size !== value.permissionIds.length) {
+    context.addIssue({ code: 'custom', message: 'Duplicate permission IDs are not allowed' });
+  }
+}

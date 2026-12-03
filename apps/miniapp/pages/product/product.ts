@@ -1,6 +1,6 @@
 import { addCartItem, getProduct, type Product } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
-import { InventoryApiError, searchInventory } from '../../services/inventory';
+import { InventoryApiError, searchInventory, searchStoreProducts } from '../../services/inventory';
 import { detailAccessMessage } from '../../utils/detail-read-error';
 import { isPublicTransactionEnabled } from '../../config';
 import {
@@ -15,11 +15,13 @@ type DisplayProduct = PresentedProduct & {
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function detailGallery(product: Product): DisplayProduct['gallery'] {
-  const seen = new Set<string>(product.coverUrl ? [product.coverUrl] : []);
+function detailGallery(product: PresentedProduct): DisplayProduct['gallery'] {
+  // The main cover may come from the first gallery image when coverUrl is absent.
+  // The presentation layer has already normalized and validated all URLs.
+  const seen = new Set<string>(product.displayCoverUrl ? [product.displayCoverUrl] : []);
   const gallery: DisplayProduct['gallery'] = [];
-  for (const url of product.mediaUrls ?? []) {
-    if (typeof url !== 'string' || !url.startsWith('https://') || seen.has(url)) continue;
+  for (const url of product.galleryUrls) {
+    if (seen.has(url)) continue;
     seen.add(url);
     gallery.push({ key: gallery.length, url });
     if (gallery.length === 12) break;
@@ -28,6 +30,18 @@ function detailGallery(product: Product): DisplayProduct['gallery'] {
 }
 
 async function readStoreSkuInventory(product: Product, storeId: string, skuId: string) {
+  // The legacy inventory/books endpoint intentionally excludes non-book SKUs.
+  // Use the separate read-only store merchandise endpoint for these products.
+  if (!product.title && !product.author && !product.isbn && !product.publisher) {
+    const goods = await searchStoreProducts({ storeId, skuId, limit: 2 });
+    return goods.map((item) => ({
+      store: { id: item.storeId },
+      product: item.product,
+      sku: item.sku,
+      stock: item.stock,
+      sellAvailable: item.sellAvailable,
+    }));
+  }
   try {
     return await searchInventory({ storeId, skuId, availability: 'SALE', limit: 2 });
   } catch (error) {
@@ -145,21 +159,35 @@ Page({
         if (items.length > 1 || (items.length && !listedSku))
           throw new Error('STORE_SKU_CONTEXT_MISMATCH');
         const listing = items[0];
-        const sellable =
-          Boolean(listing?.sellAvailable) &&
-          Boolean(listedSku?.availableForSale) &&
+        const isNonBook = !product.title && !product.author && !product.isbn && !product.publisher;
+        const hasScopedStock =
+          Boolean(listedSku) &&
           Number.isSafeInteger(listing?.stock.available) &&
           (listing?.stock.available ?? 0) > 0 &&
           Number.isSafeInteger(listing?.sku.priceMinor) &&
           (listing?.sku.priceMinor ?? -1) >= 0;
+        // Food SKUs may be intentionally unavailable for sale, but their
+        // store-local stock and reference price remain safe to inspect.
+        const showSku =
+          hasScopedStock &&
+          (isNonBook || (Boolean(listedSku?.availableForSale) && Boolean(listing?.sellAvailable)));
         product = {
           ...product,
           skus:
-            sellable && listedSku && listing
-              ? [{ ...listedSku, priceMinor: listing.sku.priceMinor }]
+            showSku && listedSku && listing
+              ? [
+                  {
+                    ...listedSku,
+                    priceMinor: listing.sku.priceMinor,
+                    availableForSale: listedSku.availableForSale && listing.sellAvailable,
+                  },
+                ]
               : [],
         };
-        if (!sellable) storeInventoryMessage = '本店当前无可购买库存，请返回门店页重新查询。';
+        if (!showSku)
+          storeInventoryMessage = isNonBook
+            ? '本店当前无公开库存或售价，请返回门店页重新查询。'
+            : '本店当前无可购买库存，请返回门店页重新查询。';
       }
       if (
         sequence !== this.readSequence ||
@@ -169,10 +197,11 @@ Page({
       )
         return;
       if (product.id !== id) throw new Error('PRODUCT_CONTEXT_MISMATCH');
+      const presented = presentCatalogProduct(product);
       this.setData({
         product: {
-          ...presentCatalogProduct(product),
-          gallery: detailGallery(product),
+          ...presented,
+          gallery: detailGallery(presented),
         },
         storeInventoryMessage,
         loading: false,
@@ -258,7 +287,23 @@ Page({
     // A previous image may fail after a new product/cover has already loaded.
     if (!product || product.id !== id || !failedUrl || product.displayCoverUrl !== failedUrl)
       return;
-    this.setData({ 'product.displayCoverUrl': '' });
+    // If the main image fails in WeChat, use the remaining merchant gallery
+    // pictures before showing an empty cover. Remove each attempted picture
+    // from the gallery so repeated load failures cannot cycle forever.
+    const fallbackIndex = product.gallery.findIndex(
+      (image) => image.url && image.url !== failedUrl,
+    );
+    if (fallbackIndex === -1) {
+      this.setData({ 'product.displayCoverUrl': '' });
+      return;
+    }
+    const fallback = product.gallery[fallbackIndex]!.url;
+    this.setData({
+      'product.displayCoverUrl': fallback,
+      'product.gallery': product.gallery.map((image, index) =>
+        index === fallbackIndex ? { ...image, url: '' } : image,
+      ),
+    });
   },
   galleryError(event: WechatMiniprogram.TouchEvent) {
     if (this.wasHidden || this.pageClosed) return;

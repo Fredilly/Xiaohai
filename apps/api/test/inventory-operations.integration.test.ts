@@ -1,9 +1,10 @@
-import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  auditLogs,
   bookEditions,
   books,
-  createDatabase,
+  foodBatches,
   franchisees,
   goodsReceiptItems,
   goodsReceipts,
@@ -38,16 +39,21 @@ import {
   InventoryOperationsService,
   inventoryPermissions,
 } from '../src/inventory/inventory-operations-service.js';
+import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
+import { createOwnedIntegrationDatabase } from './owned-integration-database.js';
 
-const hasDatabase = Boolean(process.env.DATABASE_URL);
-const database = hasDatabase ? createDatabase(process.env) : null;
-const suite = hasDatabase ? describe : describe.skip;
+const enabled = assertMeipingApplyDisposableDatabase(process.env);
+const owned = enabled ? createOwnedIntegrationDatabase(process.env) : null;
+const database = owned?.database ?? null;
+const suite = owned ? describe : describe.skip;
 const sessions = new StaffSessionService(
   'm14-inventory-integration-secret-at-least-32-characters',
   300,
 );
 
 suite('M14 inventory operations PostgreSQL integration', () => {
+  const fixtureStaffIds = new Set<string>();
+  const fixtureFoodBatchIds = new Set<string>();
   const authorization = new StaffAuthorizationService(
     new DrizzleStaffAuthorizationRepository(database!.db),
     sessions,
@@ -62,7 +68,25 @@ suite('M14 inventory operations PostgreSQL integration', () => {
     return app;
   };
 
+  beforeAll(async () => {
+    await owned!.start();
+  }, 60_000);
+
+  async function clearTrackedFixtureRows() {
+    const staffIds = [...fixtureStaffIds];
+    if (staffIds.length > 0) {
+      await database!.db.delete(auditLogs).where(inArray(auditLogs.actorStaffAccountId, staffIds));
+    }
+    const foodBatchIds = [...fixtureFoodBatchIds];
+    if (foodBatchIds.length > 0) {
+      await database!.db.delete(foodBatches).where(inArray(foodBatches.id, foodBatchIds));
+    }
+    fixtureStaffIds.clear();
+    fixtureFoodBatchIds.clear();
+  }
+
   beforeEach(async () => {
+    await clearTrackedFixtureRows();
     await database!.db.delete(inventoryTransactions);
     await database!.db.delete(goodsReceiptItems);
     await database!.db.delete(goodsReceipts);
@@ -86,28 +110,7 @@ suite('M14 inventory operations PostgreSQL integration', () => {
     await database!.db.delete(permissions);
   });
   afterAll(async () => {
-    await database!.db.delete(inventoryTransactions);
-    await database!.db.delete(goodsReceiptItems);
-    await database!.db.delete(goodsReceipts);
-    await database!.db.delete(purchaseOrderItems);
-    await database!.db.delete(purchaseOrders);
-    await database!.db.delete(stocktakeItems);
-    await database!.db.delete(stocktakes);
-    await database!.db.delete(stockTransferItems);
-    await database!.db.delete(stockTransfers);
-    await database!.db.delete(storeInventory);
-    await database!.db.delete(suppliers);
-    await database!.db.delete(skus);
-    await database!.db.delete(products);
-    await database!.db.delete(bookEditions);
-    await database!.db.delete(books);
-    await database!.db.delete(stores);
-    await database!.db.delete(franchisees);
-    await database!.db.delete(regions);
-    await database!.db.delete(staffAccounts);
-    await database!.db.delete(roles);
-    await database!.db.delete(permissions);
-    await database!.pool.end();
+    await owned?.stop();
   });
 
   async function seed() {
@@ -257,9 +260,277 @@ suite('M14 inventory operations PostgreSQL integration', () => {
     await database!.db
       .insert(staffDataScopes)
       .values({ staffAccountId: account!.id, scopeType: scope.type, scopeId: scope.id });
+    fixtureStaffIds.add(account!.id);
     return { id: account!.id, token: sessions.issue(account!.id).token };
   }
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it('lets authorized stores register initial physical stock exactly once with an immutable entry', async () => {
+    const d = await seed();
+    const app = makeApp();
+    const operator = await staff([inventoryPermissions.read, inventoryPermissions.adjust], {
+      type: 'STORE',
+      id: d.storeB.id,
+    });
+    const lookupUrl = `/api/v1/staff/inventory/opening-candidates?${new URLSearchParams({ storeId: d.storeB.id, q: d.skuB.code })}`;
+    const candidates = await app.inject({
+      method: 'GET',
+      url: lookupUrl,
+      headers: auth(operator.token),
+    });
+    expect(candidates.statusCode).toBe(200);
+    expect(
+      candidates.json<{ items: Array<{ skuId: string }> }>().items.map((row) => row.skuId),
+    ).toEqual([d.skuB.id]);
+
+    const payload = {
+      storeId: d.storeB.id,
+      skuId: d.skuB.id,
+      initialQuantity: 7,
+      reason: '门店首次实盘',
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const [first, concurrentReplay] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/staff/inventory/opening-stock',
+        headers: auth(operator.token),
+        payload,
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/staff/inventory/opening-stock',
+        headers: auth(operator.token),
+        payload,
+      }),
+    ]);
+    expect(first.statusCode).toBe(201);
+    expect(concurrentReplay.statusCode).toBe(201);
+    expect(concurrentReplay.json()).toEqual(first.json());
+    expect(first.json()).toMatchObject({
+      storeId: d.storeB.id,
+      skuId: d.skuB.id,
+      onHand: 7,
+      version: 1,
+    });
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/api/v1/staff/inventory/opening-stock',
+      headers: auth(operator.token),
+      payload,
+    });
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json()).toEqual(first.json());
+    const anotherOperator = await staff([inventoryPermissions.read, inventoryPermissions.adjust], {
+      type: 'STORE',
+      id: d.storeB.id,
+    });
+    const borrowedKey = await app.inject({
+      method: 'POST',
+      url: '/api/v1/staff/inventory/opening-stock',
+      headers: auth(anotherOperator.token),
+      payload,
+    });
+    expect(borrowedKey.statusCode).toBe(409);
+    const overwrite = await app.inject({
+      method: 'POST',
+      url: '/api/v1/staff/inventory/opening-stock',
+      headers: auth(operator.token),
+      payload: { ...payload, idempotencyKey: crypto.randomUUID() },
+    });
+    expect(overwrite.statusCode).toBe(409);
+    const crossKey = await app.inject({
+      method: 'POST',
+      url: '/api/v1/staff/inventory/opening-stock',
+      headers: auth(operator.token),
+      payload: { ...payload, initialQuantity: 8 },
+    });
+    expect(crossKey.statusCode).toBe(409);
+    const [balance] = await database!.db
+      .select()
+      .from(storeInventory)
+      .where(and(eq(storeInventory.storeId, d.storeB.id), eq(storeInventory.skuId, d.skuB.id)));
+    expect(balance).toMatchObject({ onHand: 7, version: 1 });
+    const entries = await database!.db.select().from(inventoryTransactions);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      storeId: d.storeB.id,
+      skuId: d.skuB.id,
+      quantityDelta: 7,
+      transactionType: 'ADJUSTMENT_IN',
+      idempotencyKey: payload.idempotencyKey,
+      metadata: { source: 'STORE_OPENING_COUNT' },
+    });
+    const audits = await database!.db.select().from(auditLogs);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actorStaffAccountId: operator.id,
+      actionKey: 'inventory.opening_stock.register',
+      metadata: { storeId: d.storeB.id, skuId: d.skuB.id, initialQuantity: 7 },
+    });
+    const inventorySearch = await app.inject({
+      method: 'GET',
+      url: `/api/v1/staff/inventory?${new URLSearchParams({ storeId: d.storeB.id, q: d.skuB.code })}`,
+      headers: auth(operator.token),
+    });
+    expect(inventorySearch.statusCode).toBe(200);
+    expect(
+      inventorySearch.json<{ items: Array<{ skuId: string }> }>().items.map((row) => row.skuId),
+    ).toEqual([d.skuB.id]);
+    expect(
+      (await app.inject({ method: 'GET', url: lookupUrl, headers: auth(operator.token) })).json<{
+        items: unknown[];
+      }>().items,
+    ).toHaveLength(0);
+    await app.close();
+  });
+
+  it('keeps opening stock store-scoped, permission-guarded and safe for zero-count drafts', async () => {
+    const d = await seed();
+    const [draft] = await database!.db
+      .insert(products)
+      .values({ name: '待建档草稿', status: 'DRAFT' })
+      .returning();
+    const [draftSku] = await database!.db
+      .insert(skus)
+      .values({
+        productId: draft!.id,
+        code: `DRAFT-${crypto.randomUUID()}`,
+        name: '草稿 SKU',
+        priceMinor: 100,
+      })
+      .returning();
+    const app = makeApp();
+    const operator = await staff([inventoryPermissions.read, inventoryPermissions.adjust], {
+      type: 'STORE',
+      id: d.storeA.id,
+    });
+    const readOnly = await staff([inventoryPermissions.read], { type: 'STORE', id: d.storeA.id });
+    const lookup = (storeId: string) =>
+      `/api/v1/staff/inventory/opening-candidates?${new URLSearchParams({ storeId, q: draftSku!.code })}`;
+    expect(
+      (
+        await app.inject({ method: 'GET', url: lookup(d.storeA.id), headers: auth(operator.token) })
+      ).json<{ items: Array<{ productStatus: string }> }>().items,
+    ).toMatchObject([{ productStatus: 'DRAFT' }]);
+    expect(
+      (await app.inject({ method: 'GET', url: lookup(d.storeB.id), headers: auth(operator.token) }))
+        .statusCode,
+    ).toBe(403);
+    const payload = {
+      storeId: d.storeA.id,
+      skuId: draftSku!.id,
+      initialQuantity: 0,
+      reason: '待实盘的零库存商品',
+      idempotencyKey: crypto.randomUUID(),
+    };
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/staff/inventory/opening-stock',
+          headers: auth(readOnly.token),
+          payload,
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/v1/staff/inventory/opening-stock',
+          headers: auth(operator.token),
+          payload: { ...payload, storeId: d.storeB.id },
+        })
+      ).statusCode,
+    ).toBe(403);
+    const posted = await app.inject({
+      method: 'POST',
+      url: '/api/v1/staff/inventory/opening-stock',
+      headers: auth(operator.token),
+      payload,
+    });
+    expect(posted.statusCode).toBe(201);
+    expect(posted.json()).toMatchObject({ onHand: 0, version: 0 });
+    const [zeroReplayA, zeroReplayB] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/staff/inventory/opening-stock',
+        headers: auth(operator.token),
+        payload,
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/staff/inventory/opening-stock',
+        headers: auth(operator.token),
+        payload,
+      }),
+    ]);
+    expect(zeroReplayA.statusCode).toBe(201);
+    expect(zeroReplayB.statusCode).toBe(201);
+    expect(zeroReplayA.json()).toEqual(posted.json());
+    expect(zeroReplayB.json()).toEqual(posted.json());
+    expect(await database!.db.select().from(inventoryTransactions)).toHaveLength(0);
+    expect(await database!.db.select().from(auditLogs)).toMatchObject([
+      {
+        actorStaffAccountId: operator.id,
+        metadata: { initialQuantity: 0, operationKey: payload.idempotencyKey },
+      },
+    ]);
+    const [stillDraft] = await database!.db
+      .select({ status: products.status })
+      .from(products)
+      .where(eq(products.id, draft!.id));
+    expect(stillDraft?.status).toBe('DRAFT');
+    await app.close();
+  });
+
+  it('rejects zero and positive generic opening counts for food-controlled SKUs', async () => {
+    const d = await seed();
+    await database!.db
+      .delete(storeInventory)
+      .where(and(eq(storeInventory.storeId, d.storeB.id), eq(storeInventory.skuId, d.skuA.id)));
+    const operator = await staff([inventoryPermissions.read, inventoryPermissions.adjust], {
+      type: 'STORE',
+      id: d.storeB.id,
+    });
+    const [foodBatch] = await database!.db
+      .insert(foodBatches)
+      .values({
+        storeId: d.storeA.id,
+        skuId: d.skuA.id,
+        lotCode: `FOOD-${crypto.randomUUID()}`,
+        expiresOn: '2030-01-01',
+        onHand: 1,
+        createdByStaffAccountId: operator.id,
+      })
+      .returning({ id: foodBatches.id });
+    fixtureFoodBatchIds.add(foodBatch!.id);
+    const app = makeApp();
+    for (const initialQuantity of [0, 3]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/staff/inventory/opening-stock',
+        headers: auth(operator.token),
+        payload: {
+          storeId: d.storeB.id,
+          skuId: d.skuA.id,
+          initialQuantity,
+          reason: '不得绕过食品冻结',
+          idempotencyKey: crypto.randomUUID(),
+        },
+      });
+      expect(response.statusCode).toBe(409);
+    }
+    expect(
+      await database!.db
+        .select()
+        .from(storeInventory)
+        .where(and(eq(storeInventory.storeId, d.storeB.id), eq(storeInventory.skuId, d.skuA.id))),
+    ).toHaveLength(0);
+    expect(await database!.db.select().from(auditLogs)).toHaveLength(0);
+    await app.close();
+  });
 
   it('requires authentication and permission and rejects disabled staff', async () => {
     const data = await seed();

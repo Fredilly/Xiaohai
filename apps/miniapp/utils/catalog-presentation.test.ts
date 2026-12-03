@@ -36,7 +36,7 @@ describe('mixed goods and book catalog presentation (#208)', () => {
     expect(view.isBook).toBe(false);
     expect(view.displayCoverUrl).toBe('https://assets.example.com/retail/cookie.jpg');
     expect(view.displaySubtitle).toBe('盒装');
-    expect(view.displayPriceText).toBe('¥18.80');
+    expect(view.displayPriceText).toBe('参考价 ¥18.80');
     expect(view.name).toBe('手工曲奇');
     expect(input.coverUrl).toContain(' ');
   });
@@ -68,7 +68,7 @@ describe('mixed goods and book catalog presentation (#208)', () => {
     expect(view.isBook).toBe(true);
     expect(view.displayCoverUrl).toBe(miniappRemoteAssets.shop.pewPewTigerCover);
     expect(view.displaySubtitle).toBe('Original Author');
-    expect(view.displayPriceText).toBe('¥30.00');
+    expect(view.displayPriceText).toBe('参考价 ¥30.00');
   });
 
   it('shows the lowest SKU price and variant count without changing server prices', () => {
@@ -81,7 +81,7 @@ describe('mixed goods and book catalog presentation (#208)', () => {
       }),
     );
     expect(view.displaySubtitle).toBe('2 种规格');
-    expect(view.displayPriceText).toBe('¥28.90');
+    expect(view.displayPriceText).toBe('参考价 ¥28.90');
     expect(view.skus[0]?.priceMinor).toBe(2890);
     // Listing a price is not a guarantee that any SKU has physical store stock.
   });
@@ -110,6 +110,34 @@ describe('mixed goods and book catalog presentation (#208)', () => {
     );
     expect(view.displayCoverUrl).toBe('https://cdn.example.com/products/detail1.jpg');
     expect(view.galleryUrls).toEqual(['https://cdn.example.com/products/detail1.jpg']);
+  });
+
+  it('skips insecure and blank image URLs before choosing the first real merchant cover', () => {
+    const view = presentCatalogProduct(
+      fixture({
+        coverUrl: 'http://assets.example.com/old-cover.jpg',
+        mediaUrls: [
+          '',
+          'http://assets.example.com/old-gallery.jpg',
+          ' https://assets.example.com/new-cover.jpg ',
+          'https://assets.example.com/new-cover.jpg',
+          'https://assets.example.com/detail.jpg',
+        ],
+      }),
+    );
+    expect(view.displayCoverUrl).toBe('https://assets.example.com/new-cover.jpg');
+    expect(view.galleryUrls).toEqual([
+      'https://assets.example.com/new-cover.jpg',
+      'https://assets.example.com/detail.jpg',
+    ]);
+  });
+
+  it('shows no non-book cover when image candidates are not public HTTPS URLs', () => {
+    const view = presentCatalogProduct(
+      fixture({ coverUrl: 'file:///etc/hosts', mediaUrls: ['http://localhost/private.jpg'] }),
+    );
+    expect(view.displayCoverUrl).toBe('');
+    expect(view.galleryUrls).toEqual([]);
   });
 
   it('does not advertise a price as purchasable when every SKU is disabled', () => {
