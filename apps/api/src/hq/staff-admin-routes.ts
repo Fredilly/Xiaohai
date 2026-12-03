@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   staffAdminAccountSchema,
   staffAdminCreateAccountSchema,
+  staffAdminCreateRoleSchema,
   staffAdminListQuerySchema,
   staffAdminListResponseSchema,
   staffAdminOkSchema,
@@ -10,8 +11,10 @@ import {
   staffAdminReplaceDataScopesSchema,
   staffAdminReplaceRolesSchema,
   staffAdminResetPasswordSchema,
+  staffAdminRoleSchema,
   staffAdminRolesResponseSchema,
   staffAdminSetEnabledSchema,
+  staffAdminUpdateRoleSchema,
 } from '@xiaohai/contracts/staff-admin';
 import { ConsumerAuthError } from '../auth/errors.js';
 import type { StaffAuthorizationService } from '../auth/staff-authorization.js';
@@ -148,6 +151,41 @@ export function registerStaffAdminRoutes(
     }
   });
 
+  app.post('/api/v1/staff/admin/roles', async (request, reply) => {
+    const input = staffAdminCreateRoleSchema.safeParse(request.body);
+    if (!input.success) return invalid(reply, request.id);
+    try {
+      const context = await authorize(request, STAFF_ADMIN_MANAGE_PERMISSION);
+      return reply.status(201).send(
+        staffAdminRoleSchema.parse(
+          await options.staffAdmin.createRole(input.data, {
+            actorStaffAccountId: context.staffAccountId,
+            requestId: request.id,
+          }),
+        ),
+      );
+    } catch (error) {
+      return fail(request, reply, error);
+    }
+  });
+
+  app.put('/api/v1/staff/admin/roles/:id', async (request, reply) => {
+    const params = z.object({ id: z.uuid() }).safeParse(request.params);
+    const input = staffAdminUpdateRoleSchema.safeParse(request.body);
+    if (!params.success || !input.success) return invalid(reply, request.id);
+    try {
+      const context = await authorize(request, STAFF_ADMIN_MANAGE_PERMISSION);
+      return staffAdminRoleSchema.parse(
+        await options.staffAdmin.updateRole(params.data.id, input.data, {
+          actorStaffAccountId: context.staffAccountId,
+          requestId: request.id,
+        }),
+      );
+    } catch (error) {
+      return fail(request, reply, error);
+    }
+  });
+
   app.get('/api/v1/staff/admin/permissions', async (request, reply) => {
     try {
       await authorize(request, STAFF_ADMIN_READ_PERMISSION);
@@ -181,7 +219,7 @@ function fail(request: FastifyRequest, reply: FastifyReply, error: unknown) {
     } else if (error.code === 'CONFLICT') {
       status = 409;
       code = 'CONFLICT';
-      message = 'Staff login identifier already exists';
+      message = 'Resource already exists or was changed by another session';
     } else if (error.code === 'SELF_LOCKOUT') {
       status = 409;
       code = 'SELF_LOCKOUT';
@@ -190,6 +228,14 @@ function fail(request: FastifyRequest, reply: FastifyReply, error: unknown) {
       status = 400;
       code = 'INVALID_REFERENCE';
       message = 'Referenced role or data scope target does not exist';
+    } else if (error.code === 'SCOPE_PERMISSION_CONFLICT') {
+      status = 409;
+      code = 'SCOPE_PERMISSION_CONFLICT';
+      message = 'HQ-only permissions require GLOBAL data scope';
+    } else if (error.code === 'DELEGATION_FORBIDDEN') {
+      status = 403;
+      code = 'DELEGATION_FORBIDDEN';
+      message = 'Staff cannot grant or manage permissions above its own authorization';
     }
   }
 

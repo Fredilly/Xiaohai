@@ -1,4 +1,5 @@
 import { resolveEditorialBookCover } from '../../utils/real-visuals';
+import { publicCatalogImageUrl } from '../../utils/catalog-presentation';
 
 type BookSearchCoverSource = {
   book: { title: string };
@@ -6,7 +7,7 @@ type BookSearchCoverSource = {
 };
 
 export function resolveBookSearchCover(item: BookSearchCoverSource) {
-  return resolveEditorialBookCover(item.book.title, item.product.coverUrl);
+  return resolveEditorialBookCover(item.book.title, publicCatalogImageUrl(item.product.coverUrl));
 }
 
 /**

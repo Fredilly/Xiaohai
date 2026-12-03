@@ -3,16 +3,18 @@ import {
   staffAdminListResponseSchema,
   staffAdminOkSchema,
   staffAdminPermissionsResponseSchema,
+  staffAdminRoleSchema,
   staffAdminRolesResponseSchema,
   type StaffAdminCreateAccount,
+  type StaffAdminCreateRole,
   type StaffAdminListQuery,
   type StaffAdminReplaceDataScopes,
   type StaffAdminReplaceRoles,
+  type StaffAdminUpdateRole,
 } from '@xiaohai/contracts/staff-admin';
 
 const env = import.meta.env as { readonly VITE_API_BASE_URL?: unknown };
-const base =
-  typeof env.VITE_API_BASE_URL === 'string' ? env.VITE_API_BASE_URL : 'http://127.0.0.1:3000';
+const base = typeof env.VITE_API_BASE_URL === 'string' ? env.VITE_API_BASE_URL : '';
 
 async function request(path: string, token: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
@@ -96,6 +98,24 @@ export async function replaceStaffDataScopes(
 
 export async function loadStaffRoles(token: string) {
   return staffAdminRolesResponseSchema.parse(await request('/api/v1/staff/admin/roles', token));
+}
+
+export async function createStaffRole(token: string, input: StaffAdminCreateRole) {
+  return staffAdminRoleSchema.parse(
+    await request('/api/v1/staff/admin/roles', token, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function updateStaffRole(token: string, id: string, input: StaffAdminUpdateRole) {
+  return staffAdminRoleSchema.parse(
+    await request(`/api/v1/staff/admin/roles/${id}`, token, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  );
 }
 
 export async function loadStaffPermissions(token: string) {

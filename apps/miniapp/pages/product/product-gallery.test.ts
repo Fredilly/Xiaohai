@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addCartItem } from '../../services/commerce';
 import { consumerToken } from '../../services/consumer-session';
-import { InventoryApiError, searchInventory } from '../../services/inventory';
+import { InventoryApiError, searchInventory, searchStoreProducts } from '../../services/inventory';
 
 const mocks = vi.hoisted(() => ({ getProduct: vi.fn() }));
 vi.mock('../../services/commerce', () => ({ getProduct: mocks.getProduct, addCartItem: vi.fn() }));
@@ -18,6 +18,7 @@ vi.mock('../../services/inventory', () => ({
     }
   },
   searchInventory: vi.fn(),
+  searchStoreProducts: vi.fn(),
 }));
 vi.mock('../../utils/real-visuals', () => ({
   resolveEditorialBookCover: (_title: string, url: string | null) => url ?? '',
@@ -25,6 +26,7 @@ vi.mock('../../utils/real-visuals', () => ({
 
 type Detail = {
   id: string;
+  displayCoverUrl?: string;
   gallery: Array<{ key: number; url: string }>;
   skus?: Array<{ id: string; availableForSale: boolean }>;
 };
@@ -43,6 +45,7 @@ type PageConfig = {
   onShow(): void;
   onHide(): void;
   onUnload(): void;
+  coverError(event: WechatMiniprogram.TouchEvent): void;
   galleryError(event: WechatMiniprogram.TouchEvent): void;
   add(event: WechatMiniprogram.TouchEvent): Promise<void>;
   openCart(): void;
@@ -76,6 +79,8 @@ function makePage() {
       for (const [field, value] of Object.entries(changes)) {
         if (field === 'product.gallery') {
           if (instance.data.product) instance.data.product.gallery = value as Detail['gallery'];
+        } else if (field === 'product.displayCoverUrl') {
+          if (instance.data.product) instance.data.product.displayCoverUrl = String(value);
         } else {
           instance.data[field] = value;
         }
@@ -138,6 +143,136 @@ function failedImage(productId: string, index: number, src: string) {
 }
 
 describe('product detail media gallery (#208)', () => {
+  it('uses exact non-book store stock and price without enabling deferred food purchasing', async () => {
+    const product = {
+      ...scopedProduct(),
+      name: '预包装饼干',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      skus: scopedProduct().skus.map((sku) => ({ ...sku, availableForSale: false })),
+    };
+    mocks.getProduct.mockResolvedValueOnce(product);
+    vi.mocked(searchStoreProducts).mockResolvedValueOnce([
+      {
+        storeId: scopedIds.storeId,
+        product: { id: scopedIds.productId, name: '预包装饼干', coverUrl: null },
+        sku: { id: scopedIds.skuId, code: 'BOOK-TEST', name: '盒装', priceMinor: 1390 },
+        stock: { available: 2 },
+        sellAvailable: false,
+      },
+    ]);
+    const page = makePage();
+    page.data.id = scopedIds.productId;
+    page.data.storeId = scopedIds.storeId;
+    page.data.sourceSkuId = scopedIds.skuId;
+    await page.load.call(page, scopedIds.productId);
+    expect(searchStoreProducts).toHaveBeenCalledExactlyOnceWith({
+      storeId: scopedIds.storeId,
+      skuId: scopedIds.skuId,
+      limit: 2,
+    });
+    expect(searchInventory).not.toHaveBeenCalled();
+    expect(page.data.product?.skus).toMatchObject([
+      { id: scopedIds.skuId, priceMinor: 1390, availableForSale: false },
+    ]);
+  });
+
+  it('does not repeat the first gallery photo when it also supplies the missing main cover', async () => {
+    mocks.getProduct.mockResolvedValueOnce({
+      id: 'product-with-gallery-only',
+      name: '仅有详情图片的商品',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      coverUrl: null,
+      mediaUrls: [
+        'https://bos.example.com/cover-from-gallery.jpg',
+        'https://bos.example.com/detail.jpg',
+        'https://bos.example.com/detail.jpg',
+      ],
+      skus: [],
+    });
+    const page = makePage();
+    page.data.id = 'product-with-gallery-only';
+    await page.load.call(page, 'product-with-gallery-only');
+    expect(page.data.product?.displayCoverUrl).toBe(
+      'https://bos.example.com/cover-from-gallery.jpg',
+    );
+    expect(page.data.product?.gallery).toEqual([
+      { key: 0, url: 'https://bos.example.com/detail.jpg' },
+    ]);
+  });
+
+  it('never exposes invalid or signed historical media URLs in the detail gallery', async () => {
+    mocks.getProduct.mockResolvedValueOnce({
+      id: 'product-with-unusable-media',
+      name: '商品相册校验',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      coverUrl: null,
+      mediaUrls: [
+        'https://localhost/private.jpg',
+        'https://cdn.example.com/image.jpg?token=private',
+        'http://cdn.example.com/old.jpg',
+        ' https://cdn.example.com/valid.jpg ',
+        'https://cdn.example.com/detail.jpg',
+      ],
+      skus: [],
+    });
+    const page = makePage();
+    page.data.id = 'product-with-unusable-media';
+    await page.load.call(page, 'product-with-unusable-media');
+    expect(page.data.product?.displayCoverUrl).toBe('https://cdn.example.com/valid.jpg');
+    expect(page.data.product?.gallery).toEqual([
+      { key: 0, url: 'https://cdn.example.com/detail.jpg' },
+    ]);
+  });
+
+  it('uses the next gallery image if the real main cover fails, without cycling failed URLs', async () => {
+    mocks.getProduct.mockResolvedValueOnce({
+      id: 'product-with-fallback',
+      name: '有备用图片的商品',
+      title: null,
+      author: null,
+      isbn: null,
+      publisher: null,
+      coverUrl: 'https://cdn.example.com/broken.jpg',
+      mediaUrls: [
+        'https://cdn.example.com/backup-one.jpg',
+        'https://cdn.example.com/backup-two.jpg',
+      ],
+      skus: [],
+    });
+    const page = makePage();
+    page.data.id = 'product-with-fallback';
+    await page.load.call(page, 'product-with-fallback');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/broken.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('https://cdn.example.com/backup-one.jpg');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/backup-one.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('https://cdn.example.com/backup-two.jpg');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/backup-two.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('');
+    page.coverError.call(
+      page,
+      failedImage('product-with-fallback', 0, 'https://cdn.example.com/broken.jpg'),
+    );
+    expect(page.data.product?.displayCoverUrl).toBe('');
+  });
+
   it('keeps the originating store in the cart link after a store-scoped product read', async () => {
     const navigateTo = vi.fn();
     vi.stubGlobal('wx', { navigateTo });
@@ -379,6 +514,9 @@ describe('product detail media gallery (#208)', () => {
     expect(template).not.toContain("product.isbn || '—'");
     expect(template).toContain('binderror="galleryError"');
     expect(template).toContain('wx:if="{{item.url}}"');
+    expect(template).toContain('wx:if="{{storeId}}"');
+    expect(template).toContain('以下为当前门店的参考售价，在线购买暂未开放。');
+    expect(template).toContain('以下为商品参考价，实际售价以所选门店为准。');
   });
 
   it('blocks double taps while a cart add is pending and preserves uncertain-write feedback', async () => {

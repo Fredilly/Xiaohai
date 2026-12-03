@@ -1,6 +1,6 @@
 <view class="page">
   <text class="page-heading">小海商城</text>
-  <text class="state-copy">{{transactionsEnabled ? '商品展示参考价，实际售价以结算所选门店为准。' : '商品和门店库存可查询；在线购买暂未开放。'}}</text>
+  <text class="state-copy">{{transactionsEnabled ? '商品展示参考价，实际售价以结算所选门店为准。' : '商品展示参考价，实际售价以门店库存查询为准；在线购买暂未开放。'}}</text>
   <view class="commerce-toolbar">
     <input placeholder="搜索商品、书名、作者或 ISBN" value="{{q}}" bindinput="onInput" confirm-type="search" bindconfirm="search" />
     <button bindtap="search">搜索</button>

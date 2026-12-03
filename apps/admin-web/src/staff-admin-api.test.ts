@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createStaffAccount,
+  createStaffRole,
   loadStaffAccounts,
   loadStaffPermissions,
   loadStaffRoles,
@@ -8,6 +9,7 @@ import {
   replaceStaffRoles,
   resetStaffPassword,
   setStaffEnabled,
+  updateStaffRole,
 } from './staff-admin-api';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -15,6 +17,7 @@ afterEach(() => vi.unstubAllGlobals());
 const staffId = '11111111-1111-4111-8111-111111111111';
 const roleId = '22222222-2222-4222-8222-222222222222';
 const storeId = '33333333-3333-4333-8333-333333333333';
+const permissionId = '44444444-4444-4444-8444-444444444444';
 
 const account = {
   id: staffId,
@@ -95,9 +98,13 @@ describe('M20 Staff admin adapter', () => {
     });
     await setStaffEnabled('staff-token', staffId, false);
     await resetStaffPassword('staff-token', staffId, 'another-secure-passphrase');
-    await replaceStaffRoles('staff-token', staffId, { roleIds: [roleId] });
+    await replaceStaffRoles('staff-token', staffId, {
+      roleIds: [roleId],
+      expectedUpdatedAt: account.updatedAt,
+    });
     await replaceStaffDataScopes('staff-token', staffId, {
       dataScopes: [{ type: 'STORE', id: storeId }],
+      expectedUpdatedAt: account.updatedAt,
     });
 
     const expected = [
@@ -115,5 +122,54 @@ describe('M20 Staff admin adapter', () => {
       expect(new Headers(init.headers).get('Authorization')).toBe('Bearer staff-token');
       expect(new Headers(init.headers).get('content-type')).toBe('application/json');
     });
+  });
+
+  it('creates and edits roles through the managed HQ endpoints', async () => {
+    const role = {
+      id: roleId,
+      key: 'STORE_OPERATOR',
+      displayName: 'Store operator',
+      description: null,
+      permissions: [
+        {
+          id: permissionId,
+          key: 'catalog.edit',
+          displayName: 'Edit catalog',
+          description: null,
+        },
+      ],
+      createdAt: '2026-09-19T00:00:00.000Z',
+      updatedAt: '2026-09-19T00:00:00.000Z',
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: vi.fn().mockResolvedValue(role) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ ...role, displayName: 'Store manager' }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createStaffRole('staff-token', {
+      key: role.key,
+      displayName: role.displayName,
+      description: null,
+      permissionIds: [permissionId],
+    });
+    await updateStaffRole('staff-token', roleId, {
+      displayName: 'Store manager',
+      description: null,
+      permissionIds: [permissionId],
+      expectedUpdatedAt: role.updatedAt,
+    });
+
+    expect((fetchMock.mock.calls[0] as [string, RequestInit])[0]).toContain(
+      '/api/v1/staff/admin/roles',
+    );
+    expect((fetchMock.mock.calls[0] as [string, RequestInit])[1].method).toBe('POST');
+    expect((fetchMock.mock.calls[1] as [string, RequestInit])[0]).toContain(
+      `/api/v1/staff/admin/roles/${roleId}`,
+    );
+    expect((fetchMock.mock.calls[1] as [string, RequestInit])[1].method).toBe('PUT');
   });
 });

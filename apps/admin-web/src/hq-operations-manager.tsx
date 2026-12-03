@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { StaffMeResponse } from '@xiaohai/contracts';
 import { displayStatus } from './display';
 import { HqInventoryWorkflows } from './hq-inventory-workflows';
+import { HqStoreOrganizationEditor } from './hq-store-organization-editor';
 import {
   loadHqFulfillment,
   loadHqInventory,
@@ -61,6 +62,7 @@ export function HqOperationsManager({
   const meta = modeMeta[mode];
   const allowed = permissions.has(meta.permission);
   const canReadStores = permissions.has('stores.read');
+  const canManageStores = permissions.has('stores.manage');
   const canReadSuppliers = permissions.has('procurement.manage');
   const [stores, setStores] = useState<StoresResult | null>(null);
   const [selectedStoreId, setSelectedStoreId] = useState('');
@@ -91,7 +93,7 @@ export function HqOperationsManager({
     return () => {
       cancelled = true;
     };
-  }, [canReadStores, token]);
+  }, [canReadStores, refreshKey, token]);
 
   useEffect(() => {
     if (!allowed) return;
@@ -191,7 +193,18 @@ export function HqOperationsManager({
           )}
         </div>
       </section>
-      {mode === 'stores' && <StoresView stores={stores} />}
+      {mode === 'stores' && (
+        <>
+          <StoresView stores={stores} />
+          {canManageStores && (
+            <HqStoreOrganizationEditor
+              token={token}
+              stores={stores?.stores ?? []}
+              onRefresh={() => setRefreshKey((value) => value + 1)}
+            />
+          )}
+        </>
+      )}
       {mode === 'inventory' && (
         <>
           <InventoryView

@@ -21,10 +21,17 @@ import {
 } from '@xiaohai/contracts/inventory';
 import { rentalListResponseSchema } from '@xiaohai/contracts/rental';
 import { staffStoresResponseSchema } from '@xiaohai/contracts/stores';
+import {
+  publicRegionsResponseSchema,
+  regionSchema,
+  staffStoreSchema,
+  type CreateRegionRequest,
+  type CreateStoreRequest,
+  type UpdateStoreRequest,
+} from '@xiaohai/contracts/stores';
 
 const env = import.meta.env as { readonly VITE_API_BASE_URL?: unknown };
-const base =
-  typeof env.VITE_API_BASE_URL === 'string' ? env.VITE_API_BASE_URL : 'http://127.0.0.1:3000';
+const base = typeof env.VITE_API_BASE_URL === 'string' ? env.VITE_API_BASE_URL : '';
 
 async function request(path: string, token: string, method = 'GET', body?: unknown) {
   const response = await fetch(`${base}${path}`, {
@@ -51,6 +58,22 @@ function withStore(path: string, storeId?: string) {
 
 export async function loadHqStores(token: string) {
   return staffStoresResponseSchema.parse(await request('/api/v1/staff/stores', token));
+}
+
+export async function loadHqRegions(token: string) {
+  return publicRegionsResponseSchema.parse(await request('/api/v1/stores/regions', token));
+}
+
+export async function createHqRegion(token: string, input: CreateRegionRequest) {
+  return regionSchema.parse(await request('/api/v1/staff/stores/regions', token, 'POST', input));
+}
+
+export async function createHqStore(token: string, input: CreateStoreRequest) {
+  return staffStoreSchema.parse(await request('/api/v1/staff/stores', token, 'POST', input));
+}
+
+export async function updateHqStore(token: string, id: string, input: UpdateStoreRequest) {
+  return staffStoreSchema.parse(await request(`/api/v1/staff/stores/${id}`, token, 'PATCH', input));
 }
 
 export async function loadHqInventory(token: string, storeId?: string) {
