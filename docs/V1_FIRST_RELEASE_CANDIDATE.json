@@ -1,22 +1,24 @@
 {
-  "schemaVersion": 2,
-  "status": "FRED_REVIEW_REQUIRED",
+  "schemaVersion": 3,
+  "status": "FRED_REREVIEW_REQUIRED",
+  "reviewFinding": "https://github.com/Fredilly/Xiaohai/issues/208#issuecomment-7338534324",
   "base": {
     "ref": "refs/heads/main",
     "commit": "f52b306bb74bd7b91f38eb08b6cdc613bb2d518b"
   },
-  "source": {
+  "reviewedCandidate": {
     "ref": "refs/heads/codex/local-release-integration",
-    "commit": "8a19f5105b03c994b7617a9c5ffa62ec87b3cf84"
+    "commit": "1b58735c507d0c6b6f897d3e2af43d43f99c3994"
   },
   "patch": {
-    "path": "docs/release-candidates/v1-f52-business-candidate.patch",
-    "sha256": "7f1c5cc4bb2426d814168107f027666c4db2170aaee94c1e030073a22bc84492",
-    "lineCount": 7434,
-    "fileCount": 58,
-    "insertions": 5257,
-    "deletions": 224,
-    "applyCheck": "PASS"
+    "path": "docs/release-candidates/v1-f52-business-candidate-r2.patch",
+    "sha256": "b68f9648394d2a9d7befd05077fb05ff7e9770de72eab3dfde07e9542d9aa459",
+    "lineCount": 8042,
+    "fileCount": 62,
+    "insertions": 5726,
+    "deletions": 270,
+    "applyCheck": "PASS",
+    "actualReplay": "PASS"
   },
   "migrations": {
     "baseJournalIncludes": [
@@ -28,15 +30,18 @@
     "forbidden": ["0044", "0045", "0046", "0047", "0048", "0049"]
   },
   "tests": {
-    "contracts": "16/16 PASS",
-    "api": "25/25 PASS",
-    "adminWeb": "30/30 PASS",
-    "storeWeb": "31/31 PASS",
-    "miniProgram": "68/68 PASS",
-    "typecheck": "PASS",
-    "lint": "PASS",
-    "productionBuild": "PASS",
-    "miniProgramStructure": "PASS",
-    "diffCheck": "PASS"
+    "contracts": "75/75 PASS",
+    "apiUnit": "281/281 PASS",
+    "adminWeb": "106/106 PASS",
+    "storeWeb": "93/93 PASS",
+    "miniProgram": "238/238 PASS",
+    "isolatedPostgresql": "24/24 PASS",
+    "playwright": "2/2 PASS",
+    "hqEditorLifecycle": "1/1 PASS",
+    "apiHqTypecheck": "PASS",
+    "apiHqLint": "PASS",
+    "apiHqProductionBuild": "PASS",
+    "diffCheck": "PASS",
+    "secretScan": "PASS"
   }
 }
