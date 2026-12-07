@@ -5,11 +5,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   bookEditions,
   books,
-  createDatabase,
   products,
   regions,
   skus,
@@ -22,14 +21,21 @@ import { CatalogEditService } from '../src/commerce/catalog-edit-service.js';
 import { StoreCatalogReadService } from '../src/commerce/store-catalog-read-service.js';
 import { InventoryOperationsService } from '../src/inventory/inventory-operations-service.js';
 import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
+import { createOwnedIntegrationDatabase } from './owned-integration-database.js';
 
 const enabled = assertMeipingApplyDisposableDatabase(process.env);
-const suite = enabled ? describe : describe.skip;
-const database = enabled ? createDatabase(process.env) : null;
+const owned = enabled ? createOwnedIntegrationDatabase(process.env) : null;
+const suite = owned ? describe : describe.skip;
 
 suite('legacy NULL-author book remains manageable', () => {
+  beforeAll(async () => {
+    await owned!.start();
+  }, 60_000);
+  afterAll(async () => {
+    await owned?.stop();
+  });
   it('edits store price and title while keeping author NULL, and adjusts stock', async () => {
-    const db = database!.db;
+    const db = owned!.database.db;
     const marker = randomUUID().slice(0, 8);
     const [actor] = await db
       .insert(staffAccounts)
