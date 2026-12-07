@@ -57,7 +57,8 @@ export const publicInventoryItemSchema = z.object({
   book: z.object({
     id: z.uuid(),
     title: z.string(),
-    author: z.string(),
+    // Legacy physical stock may have no recorded author; never invent one.
+    author: z.string().nullable(),
     isbn: z.string().nullable(),
     publisher: z.string().nullable(),
   }),

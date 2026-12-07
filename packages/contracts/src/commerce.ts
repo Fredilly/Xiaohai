@@ -152,7 +152,8 @@ export const bookLookupResponseSchema = z.object({
   book: z
     .object({
       title: z.string(),
-      author: z.string(),
+      // A local legacy book may legitimately have no author.
+      author: z.string().nullable(),
       isbn: z.string(),
       publisher: z.string().nullable(),
       coverUrl: z.string().nullable(),

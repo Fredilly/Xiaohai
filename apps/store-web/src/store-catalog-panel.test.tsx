@@ -147,7 +147,21 @@ describe('Store catalog direct-edit module', () => {
     expect(() => changedStoreBookFields(item, { ...original, isbn: '' })).toThrow('不能直接清空');
     expect(() => changedStoreBookFields(item, { ...original, isbn: '123' })).toThrow('有效格式');
     expect(() => changedStoreBookFields(item, { ...original, title: '   ' })).toThrow('非空');
+    expect(() => changedStoreBookFields(item, { ...original, author: '' })).toThrow('作者');
     expect(changedStoreBookFields({ ...item, bookTitle: null }, original)).toEqual({});
+
+    // A legacy NULL author must not block price/inventory work. No author field
+    // is sent, so the server leaves the real NULL untouched.
+    const legacy = { ...item, author: null };
+    expect(changedStoreBookFields(legacy, { ...original, author: '' })).toEqual({});
+    expect(changedStoreBookFields(legacy, { ...original, author: '', title: '新书名' })).toEqual({
+      expectedBookVersion: 6,
+      bookTitle: '新书名',
+    });
+    expect(changedStoreBookFields(legacy, { ...original, author: '新作者' })).toEqual({
+      expectedBookVersion: 6,
+      author: '新作者',
+    });
     const html = renderToStaticMarkup(
       <StoreCatalogEditForm
         token="synthetic"
@@ -158,6 +172,16 @@ describe('Store catalog direct-edit module', () => {
       />,
     );
     expect(html).toContain('ISBN（不可直接清空已存在的 ISBN）');
+    const legacyHtml = renderToStaticMarkup(
+      <StoreCatalogEditForm
+        token="synthetic"
+        storeId={item.storeId}
+        item={legacy}
+        onCancel={() => {}}
+        onSaved={() => {}}
+      />,
+    );
+    expect(legacyHtml).toContain('历史旧书可留空，展示为作者不详');
     expect(html).toContain('value="童话出版社"');
     expect(html).toContain('value="9783161484100"');
   });

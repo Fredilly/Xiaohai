@@ -48,6 +48,31 @@ write_web_guard() {
 # No registry token may be persisted until all read-only capacity gates pass.
 bash staging-disk-gate.sh pre
 
+# The opt-in file preserves shared ingress across future staging releases.
+# Never detach a running cohost production stack from its public route.
+# These checks run before registry authentication or revision writes.
+if [[ -f cohost.enabled ]]; then
+  [[ ! -L cohost.enabled && -f staging-cohost.override.yml && -f Caddyfile.cohost && -f Caddyfile.preserved && ! -L Caddyfile.preserved ]] ||
+    fail 'cohost marker exists but approved ingress files are missing'
+  [[ "$(docker network inspect --format '{{.Internal}}' xiaohai-production-edge 2>/dev/null)" == true ]] ||
+    fail 'cohost shared network missing or not internal'
+  docker compose --env-file staging.env -f staging.compose.yml -f staging-cohost.override.yml config --quiet ||
+    fail 'cohost merged ingress config invalid'
+  # Syntax-check the complete Caddy imports in a disposable, offline container.
+  # No live proxy reload or production network connection occurs here.
+  docker run --rm --network none --entrypoint caddy \
+    -v "$PWD/Caddyfile.cohost:/etc/caddy/Caddyfile:ro" \
+    -v "$PWD/Caddyfile:/etc/caddy/Caddyfile.staging-base:ro" \
+    -v "$PWD/Caddyfile.preserved:/etc/caddy/Caddyfile.preserved:ro" \
+    caddy:2-alpine validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null ||
+    fail 'cohost Caddy configuration syntax invalid'
+else
+  cohost_containers=$(docker ps --format '{{.Names}}' --filter label=com.docker.compose.project=xiaohai-production-cohost) ||
+    fail 'cannot enumerate production cohost containers'
+  [[ -z "$cohost_containers" ]] ||
+    fail 'production cohost containers exist but ingress marker is missing; stop to protect routing'
+fi
+
 # When ON, require two immutable, human-approved main-SHA web releases and
 # effective base+overlay config. Do this before registry auth/revision switch.
 compose_files=(-f staging.compose.yml)
@@ -81,6 +106,9 @@ trap 'exit 143' TERM
 docker login ghcr.io -u xiaohai-deploy --password-stdin >/dev/null
 
 printf 'REVISION=%s\n' "$REVISION" > revision.env
+if [[ -f cohost.enabled ]]; then
+  compose_files+=(-f staging-cohost.override.yml)
+fi
 docker compose --env-file staging.env --env-file revision.env "${compose_files[@]}" pull
 
 # P1 crash-window guard: write PENDING and flush the directory BEFORE Compose

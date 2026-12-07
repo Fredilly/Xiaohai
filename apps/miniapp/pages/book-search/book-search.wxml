@@ -67,7 +67,7 @@
           <view wx:else class="cover cover-placeholder">书</view>
           <view class="book-main">
             <text class="book-title">{{item.book.title}}</text>
-            <text class="book-meta">{{item.book.author}}</text>
+            <text class="book-meta">{{item.authorText}}</text>
             <text wx:if="{{item.book.publisher}}" class="book-meta">{{item.book.publisher}}</text>
             <text wx:if="{{item.book.isbn}}" class="book-meta">ISBN {{item.book.isbn}}</text>
             <text class="book-meta">编码 {{item.sku.code}}</text>

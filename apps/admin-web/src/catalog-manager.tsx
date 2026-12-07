@@ -216,7 +216,7 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
                   <td>
                     {p.book?.title ?? '—'}
                     <br />
-                    <small>{p.book?.author ?? '—'}</small>
+                    <small>{p.book?.author || '作者不详'}</small>
                   </td>
                   <td>{p.sku.code}</td>
                   <td>{money(p.sku.priceMinor)}</td>
@@ -906,7 +906,9 @@ function ProductForm({
         ...current,
         name: book.title,
         coverUrl: book.coverUrl,
-        book,
+        // Legacy books can be returned with a null author. Keep the edit form
+        // string-typed; the persisted value stays null until an editor supplies one.
+        book: { ...book, author: book.author ?? '' },
         ...(result.suggestedPriceMinor === null
           ? {}
           : { sku: { ...current.sku, priceMinor: result.suggestedPriceMinor } }),
