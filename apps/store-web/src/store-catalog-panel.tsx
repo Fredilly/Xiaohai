@@ -167,7 +167,7 @@ function StoreCatalogSession({ token, staffAccountId, storeId, storeName }: Stor
                   <small className="cell-meta">{item.skuCode}</small>
                 </td>
                 <td>
-                  <span>{item.author || '未填写'}</span>
+                  <span>{item.author || '作者不详'}</span>
                   <small className="cell-meta">{item.publisher || '未填写'}</small>
                 </td>
                 <td className="cell-code">{item.isbn || '—'}</td>
@@ -633,17 +633,21 @@ export function changedStoreBookFields(
   const author = fields.author.trim();
   const publisher = fields.publisher.trim() || null;
   const isbn = normalizeIsbn(fields.isbn);
-  if (!title || !author) throw new Error('请填写非空的书名和作者。');
+  if (!title) throw new Error('请填写非空的书名。');
+  // Legacy migrated books may have a genuine NULL author. Keep it NULL while
+  // price/inventory work continues; only refuse to clear an existing author.
+  if (item.author !== null && !author) throw new Error('请填写非空的作者。');
   if (isbn !== normalizeIsbn(item.isbn) && !isValidIsbn(isbn)) {
     throw new Error('变更 ISBN 需要提供 10 位或 13 位有效格式，不能直接清空已有 ISBN。');
   }
-  const bookChanged = title !== item.bookTitle || author !== item.author;
+  const authorChanged = author !== (item.author ?? '');
+  const bookChanged = title !== item.bookTitle || authorChanged;
   const editionChanged = publisher !== item.publisher || isbn !== normalizeIsbn(item.isbn);
   return {
     ...(bookChanged ? { expectedBookVersion: item.bookVersion } : {}),
     ...(editionChanged ? { expectedEditionVersion: item.editionVersion } : {}),
     ...(title !== item.bookTitle ? { bookTitle: title } : {}),
-    ...(author !== item.author ? { author } : {}),
+    ...(authorChanged ? { author } : {}),
     ...(publisher !== item.publisher ? { publisher } : {}),
     ...(isbn !== normalizeIsbn(item.isbn) ? { isbn } : {}),
   };
@@ -819,8 +823,9 @@ export function StoreCatalogEditForm({
           <label>
             作者
             <input
-              required
+              required={item.author !== null}
               maxLength={160}
+              placeholder={item.author === null ? '历史旧书可留空，展示为作者不详' : undefined}
               value={author}
               disabled={saving}
               onChange={(event) => setAuthor(event.target.value)}

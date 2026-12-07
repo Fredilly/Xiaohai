@@ -44,6 +44,10 @@ case "$1" in
   logout)
     echo logout >> "$MOCK_EVENTS"
     ;;
+  ps)
+    # Read-only cohost ingress probe; no production containers in this fixture.
+    exit 0
+    ;;
   compose)
     case " $* " in
       *" pull "*) echo pull >> "$MOCK_EVENTS"; [ "$MOCK_PULL_FAILURE" != 1 ] || exit 73 ;;

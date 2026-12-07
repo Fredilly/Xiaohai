@@ -71,6 +71,15 @@ describe('mixed goods and book catalog presentation (#208)', () => {
     expect(view.displayPriceText).toBe('参考价 ¥30.00');
   });
 
+  it('labels a legacy book with no recorded author without inventing one', () => {
+    const view = presentCatalogProduct(
+      fixture({ title: 'Legacy title', author: null, isbn: null, publisher: null }),
+    );
+    expect(view.isBook).toBe(true);
+    expect(view.author).toBeNull();
+    expect(view.displaySubtitle).toBe('作者不详');
+  });
+
   it('shows the lowest SKU price and variant count without changing server prices', () => {
     const view = presentCatalogProduct(
       fixture({

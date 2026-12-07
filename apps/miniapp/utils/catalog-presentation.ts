@@ -46,8 +46,12 @@ export function presentCatalogProduct(product: Product): DisplayProduct {
     mediaUrls[0] ||
     (isBook ? resolveEditorialBookCover(product.title ?? product.name, null) : '');
 
+  // Legacy stock can have no recorded author. Never invent an author; show the
+  // explicit "作者不详" label so an empty field is not mistaken for a data bug.
   const displaySubtitle = isBook
-    ? (product.author ?? product.publisher ?? '图书商品')
+    ? product.title
+      ? product.author || '作者不详'
+      : (product.author ?? product.publisher ?? '图书商品')
     : product.skus.length > 1
       ? `${product.skus.length} 种规格`
       : (product.skus[0]?.name ?? '商品详情');

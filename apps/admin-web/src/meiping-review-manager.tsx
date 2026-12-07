@@ -639,7 +639,7 @@ export function MeipingReviewManager({
                           · 商品编号：{item.sourceIdentifiers.bookCode ?? '—'}
                         </span>
                         <span>
-                          作者：{item.normalized.author ?? '待完善'} · 出版社：
+                          作者：{item.normalized.author ?? '作者不详'} · 出版社：
                           {item.normalized.publisher ?? '待完善'} · 定价：
                           {item.normalized.priceMinor === null
                             ? '待确认'

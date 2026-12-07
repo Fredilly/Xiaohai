@@ -211,7 +211,7 @@ jobs:
             [[ "$STAGING_WEB_RELEASE_SHA" == '' || "$STAGING_WEB_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           fi
           ssh "$USER@$HOST" 'mkdir -p ~/xiaohai-deploy'
-          scp deploy/staging.compose.yml deploy/Caddyfile scripts/staging-disk-gate.sh scripts/staging-image-retention.sh scripts/staging-remote-deploy.sh scripts/staging-web-verify.sh "$USER@$HOST:~/xiaohai-deploy/"
+          scp deploy/staging.compose.yml deploy/Caddyfile deploy/staging-cohost.override.yml deploy/Caddyfile.cohost scripts/staging-disk-gate.sh scripts/staging-image-retention.sh scripts/staging-remote-deploy.sh scripts/staging-web-verify.sh "$USER@$HOST:~/xiaohai-deploy/"
           if [[ "$STAGING_WEB_ENABLED" == true ]]; then
             # Files are inactive until separately approved release assets exist.
             scp deploy/staging-web.Caddyfile deploy/staging-web.compose.yml "$USER@$HOST:~/xiaohai-deploy/"

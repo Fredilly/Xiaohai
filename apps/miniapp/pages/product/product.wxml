@@ -7,7 +7,7 @@
   <block wx:elif="{{product}}">
     <view class="product-cover-wrap"><image wx:if="{{product.displayCoverUrl}}" class="product-cover" src="{{product.displayCoverUrl}}" mode="aspectFit" data-id="{{product.id}}" data-src="{{product.displayCoverUrl}}" binderror="coverError" bindtap="previewGallery" /><view wx:else class="product-cover-empty">暂无封面</view></view>
     <text class="page-heading">{{product.title || product.name}}</text>
-    <text wx:if="{{product.author}}" class="product-meta">{{product.author}}</text>
+    <text wx:if="{{product.isBook}}" class="product-meta">{{product.displaySubtitle}}</text>
     <text wx:if="{{product.isbn || product.publisher}}" class="product-meta"><text wx:if="{{product.isbn}}">ISBN {{product.isbn}}</text><text wx:if="{{product.isbn && product.publisher}}"> · </text><text wx:if="{{product.publisher}}">{{product.publisher}}</text></text>
     <view class="product-description"><text class="section-title">商品介绍</text><text class="state-copy">{{product.description || '暂无简介'}}</text></view>
     <view wx:if="{{product.gallery.length}}" class="product-gallery-section">
