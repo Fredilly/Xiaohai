@@ -64,7 +64,7 @@ export function BookSearchPanel({ storeId, storeName }: { storeId: string; store
                   <strong className="cell-title">{item.book.title}</strong>
                   <small className="cell-meta">{item.sku.code}</small>
                 </td>
-                <td>{item.book.author}</td>
+                <td>{item.book.author || '作者不详'}</td>
                 <td className="cell-code">{item.book.isbn ?? '—'}</td>
                 <td className="numeric">
                   {item.stock.onHand} / <strong>{item.stock.available}</strong>

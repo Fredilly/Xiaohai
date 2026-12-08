@@ -29,7 +29,7 @@ function presentStoreBooks(items: PublicInventoryItem[], storeId: string): Store
       productId: item.product.id,
       rentalQuery: item.book.isbn || item.book.title,
       title: item.book.title,
-      author: item.book.author,
+      author: item.book.author ?? '作者不详',
       isbn: item.book.isbn ?? '',
       available: item.stock.available,
       sellAvailable: item.sellAvailable,

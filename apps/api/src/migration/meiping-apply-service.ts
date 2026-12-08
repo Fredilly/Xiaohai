@@ -452,7 +452,10 @@ export class MeipingApplyService {
         typeof acceptedFields?.priceMinor === 'number'
           ? acceptedFields.priceMinor
           : normalized.priceMinor;
-      if (!title || !author || priceMinor === null || priceMinor < 0) {
+      // Author is optional for legacy stock: a null author is preserved and the
+      // presentation layer shows "作者不详". Title, price and identifiers stay
+      // mandatory; no other validation is relaxed.
+      if (!title || priceMinor === null || priceMinor < 0) {
         conflicts.push({
           sourceRowNumber: row.sourceRowNumber,
           code: 'CATALOG_REQUIRED_DATA_MISSING',
@@ -702,7 +705,6 @@ export class MeipingApplyService {
       }
     }
     if (!bookId) {
-      if (!row.author) throw new MeipingApplyError('INVALID_SOURCE');
       const [book] = await tx
         .insert(books)
         .values({ title: row.title, author: row.author })

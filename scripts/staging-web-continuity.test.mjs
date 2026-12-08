@@ -61,6 +61,7 @@ case "$1" in
       *) exit 89 ;;
     esac
     ;;
+  ps) exit 0 ;;
   *) exit 88 ;;
 esac
 `,

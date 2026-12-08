@@ -9,6 +9,7 @@ type PickerEvent = { detail: { value?: string | number } };
 
 type InventoryViewItem = PublicInventoryItem & {
   key: string;
+  authorText: string;
   priceText: string;
   distanceText: string;
   displayCoverUrl: string;
@@ -146,6 +147,7 @@ Page({
         items: items.map((item) => ({
           ...item,
           key: `${item.sku.id}:${item.store.id}`,
+          authorText: item.book.author ?? '作者不详',
           priceText: `¥${(item.sku.priceMinor / 100).toFixed(2)}`,
           distanceText:
             item.store.distanceKm == null ? '' : `${item.store.distanceKm.toFixed(1)} km`,

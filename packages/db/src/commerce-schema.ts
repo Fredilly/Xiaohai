@@ -16,7 +16,9 @@ import { consumerUsers } from './schema.js';
 export const books = pgTable('books', {
   id: uuid('id').primaryKey().defaultRandom(),
   title: text('title').notNull(),
-  author: text('author').notNull(),
+  // Legacy migrated books may genuinely have no recorded author. Keep null;
+  // presentation layers render the explicit "作者不详" fallback.
+  author: text('author'),
   version: integer('version').notNull().default(0),
   description: text('description'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
