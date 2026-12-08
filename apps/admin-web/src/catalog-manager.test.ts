@@ -7,6 +7,7 @@ import {
   canSubmitHqProductEdit,
   isPreviewableProductImage,
   isCurrentHqCatalogEditorRead,
+  omitUnchangedBookAuthor,
   parseYuanToMinor,
 } from './catalog-manager';
 
@@ -117,6 +118,35 @@ describe('HQ product creation is safe by default (#208)', () => {
   });
   it('preserves explicit status changes while editing an existing product', () => {
     expect(applyCatalogDraftDefaults(input, true)).toEqual(input);
+  });
+});
+
+describe('HQ legacy NULL-author editing (#208)', () => {
+  const book = { title: 'Legacy', author: '', isbn: '9781234567890', publisher: null };
+  it('omits an unchanged author so the server keeps the real NULL', () => {
+    expect(omitUnchangedBookAuthor(book, null)).toEqual({
+      title: 'Legacy',
+      isbn: '9781234567890',
+      publisher: null,
+    });
+  });
+  it('keeps a newly supplied author', () => {
+    expect(omitUnchangedBookAuthor({ ...book, author: '新作者' }, null)).toMatchObject({
+      author: '新作者',
+    });
+  });
+  it('never silently drops an attempt to clear a real author', () => {
+    expect(omitUnchangedBookAuthor(book, 'Real Author')).toMatchObject({ author: '' });
+  });
+  it('omits an unchanged real author and keeps a changed one', () => {
+    expect(omitUnchangedBookAuthor({ ...book, author: 'Real Author' }, 'Real Author')).toEqual({
+      title: 'Legacy',
+      isbn: '9781234567890',
+      publisher: null,
+    });
+    expect(omitUnchangedBookAuthor({ ...book, author: 'New' }, 'Real Author')).toMatchObject({
+      author: 'New',
+    });
   });
 });
 

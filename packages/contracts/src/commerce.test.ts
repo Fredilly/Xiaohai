@@ -101,6 +101,45 @@ describe('M5 commerce contracts', () => {
     ).toBe(true);
   });
 
+  it('omits an unchanged legacy NULL author on update but still rejects clearing a real one', () => {
+    const updateBase = {
+      name: 'Book',
+      status: 'ACTIVE' as const,
+      expectedProductVersion: 0,
+      expectedSkuVersion: 0,
+      sku: {
+        code: 'A',
+        name: 'A',
+        priceMinor: 1200,
+        status: 'ACTIVE' as const,
+        availableForSale: true,
+      },
+      book: { title: 'Legacy', isbn: '9781234567890', publisher: null },
+    };
+    // Omitted author is allowed for an existing book (server preserves NULL).
+    expect(adminProductUpdateInputSchema.safeParse(updateBase).success).toBe(true);
+    expect(
+      adminProductUpdateInputSchema.safeParse({
+        ...updateBase,
+        book: { ...updateBase.book, author: 'Real Author' },
+      }).success,
+    ).toBe(true);
+    // An explicit empty author is never accepted, so a real author cannot be cleared.
+    expect(
+      adminProductUpdateInputSchema.safeParse({
+        ...updateBase,
+        book: { ...updateBase.book, author: '' },
+      }).success,
+    ).toBe(false);
+    // New books still require an author.
+    expect(
+      adminProductInputSchema.safeParse({
+        ...updateBase,
+        sku: { ...updateBase.sku, code: undefined },
+      }).success,
+    ).toBe(false);
+  });
+
   it('allows the server to generate an internal SKU code on book creation', () => {
     const input = {
       name: 'Book',

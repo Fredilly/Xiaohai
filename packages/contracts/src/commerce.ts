@@ -152,13 +152,20 @@ export const bookLookupResponseSchema = z.object({
   book: z
     .object({
       title: z.string(),
-      author: z.string(),
+      // A local legacy book may legitimately have no author.
+      author: z.string().nullable(),
       isbn: z.string(),
       publisher: z.string().nullable(),
       coverUrl: z.string().nullable(),
     })
     .nullable(),
   suggestedPriceMinor: moneyMinorSchema.nullable(),
+});
+const adminBookFieldsSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  author: z.string().trim().min(1).max(160),
+  isbn: isbnInputSchema,
+  publisher: z.string().trim().max(160).nullable().optional(),
 });
 const adminProductFieldsSchema = z
   .object({
@@ -171,15 +178,7 @@ const adminProductFieldsSchema = z
     /** Stable, ordered detail photos. Omitted means leave existing photos unchanged. */
     mediaUrls: z.array(z.url().max(2048)).max(12).optional(),
     status: productStatusSchema,
-    book: z
-      .object({
-        title: z.string().trim().min(1).max(200),
-        author: z.string().trim().min(1).max(160),
-        isbn: isbnInputSchema,
-        publisher: z.string().trim().max(160).nullable().optional(),
-      })
-      .nullable()
-      .optional(),
+    book: adminBookFieldsSchema.nullable().optional(),
     sku: z.object({
       code: z.string().trim().min(1).max(80),
       name: z.string().trim().min(1).max(120),
@@ -201,6 +200,12 @@ export const adminProductCreateInputSchema = adminProductCreateFieldsSchema.exte
 export const adminProductUpdateInputSchema = adminProductFieldsSchema.extend({
   expectedProductVersion: z.number().int().nonnegative(),
   expectedSkuVersion: z.number().int().nonnegative(),
+  // A legacy book may have author NULL. An unrelated edit omits author and the
+  // server preserves NULL; an explicit author must still be non-empty.
+  book: adminBookFieldsSchema
+    .extend({ author: adminBookFieldsSchema.shape.author.optional() })
+    .nullable()
+    .optional(),
 });
 /** Compatibility for callers of the original strict HQ update schema. */
 export const adminProductUpdateSchema = adminProductUpdateInputSchema;
