@@ -108,8 +108,7 @@ export function omitUnchangedBookAuthor(
   initialAuthor: string | null,
 ) {
   if (!book || (book.author ?? '') !== (initialAuthor ?? '')) return book;
-  const { author: _author, ...rest } = book;
-  return rest;
+  return { title: book.title, isbn: book.isbn, publisher: book.publisher };
 }
 export function CatalogManager({
   token,
@@ -797,9 +796,7 @@ function ProductForm({
   const editingExisting = 'productVersion' in initial;
   // Legacy migrated books can carry a real NULL author. Keep it as null so an
   // unrelated edit omits the field instead of converting it to an empty string.
-  const initialBookAuthor: string | null = initial.book
-    ? (initial.book.author as string | null)
-    : null;
+  const initialBookAuthor: string | null = initial.book ? initial.book.author : null;
   const legacyNullAuthor = editingExisting && initialBookAuthor === null;
   const [v, setV] = useState<AdminProductInput>({
     name: initial.name,
