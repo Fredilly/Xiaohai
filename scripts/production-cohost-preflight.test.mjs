@@ -140,6 +140,11 @@ test('production web is packaged off-host with a manually triggered pinned GitHu
   assert.doesNotMatch(triggers, /^\s+(?:push|schedule|pull_request):/mu);
   assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/u);
   assert.match(workflow, /test "\$\(git rev-parse HEAD\)" = "\$EXPECTED_REVISION"/u);
+  // Publication must be gated by the same exact-release identity as the
+  // staging package job, and must not pin a literal SHA in the file.
+  assert.doesNotMatch(workflow, /[0-9a-f]{40}/u);
+  assert.match(workflow, /vars\.RELEASE_CANDIDATE_SHA/u);
+  assert.match(workflow, /test "\$EXPECTED_REVISION" = "\$RELEASE_CANDIDATE_SHA"/u);
   assert.match(workflow, /docker\/build-push-action@v6/u);
   assert.match(workflow, /file: deploy\/Dockerfile\.production-web/u);
   assert.match(

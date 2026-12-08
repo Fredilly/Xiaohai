@@ -12,9 +12,11 @@ concurrency:
 
 jobs:
   package:
-    # Only the designated integration branch or protected main can be packaged.
+    # Only the exact SHA approved in repository settings may be packaged.
+    # The approval lives in vars.RELEASE_CANDIDATE_SHA (never a literal in this
+    # file), so a new candidate does not require editing the SHA it pins.
     # This job never accesses the ECS, production secrets or any live database.
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/local-release-integration'
+    if: vars.RELEASE_CANDIDATE_SHA != '' && github.sha == vars.RELEASE_CANDIDATE_SHA
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -27,9 +29,12 @@ jobs:
       - name: Pin exact clean source revision
         env:
           EXPECTED_REVISION: ${{ github.sha }}
+          RELEASE_CANDIDATE_SHA: ${{ vars.RELEASE_CANDIDATE_SHA }}
         run: |
           set -euo pipefail
           [[ "$EXPECTED_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$RELEASE_CANDIDATE_SHA"
+          test "$EXPECTED_REVISION" = "$RELEASE_CANDIDATE_SHA"
           test "$(git rev-parse HEAD)" = "$EXPECTED_REVISION"
           test -z "$(git status --porcelain)"
       - uses: docker/setup-buildx-action@v3
