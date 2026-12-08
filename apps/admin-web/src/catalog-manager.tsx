@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  adminProductCreateInputSchema,
   adminProductUpdateInputSchema,
   type AdminProductInput,
   type AdminProductCreateInput,
@@ -96,6 +97,19 @@ export function bookLookupPolicy(editingExisting: boolean, existingBook: boolean
 export function applyCatalogDraftDefaults(input: AdminProductInput, editingExisting: boolean) {
   if (editingExisting) return input;
   return { ...input, status: 'DRAFT' as const, sku: { ...input.sku, availableForSale: false } };
+}
+/**
+ * A legacy book may have author NULL. When the HQ editor did not change the
+ * author, omit the field so the server keeps the real NULL. A changed author
+ * (including an attempt to clear a real one) is kept for contract validation.
+ */
+export function omitUnchangedBookAuthor(
+  book: AdminProductInput['book'],
+  initialAuthor: string | null,
+) {
+  if (!book || (book.author ?? '') !== (initialAuthor ?? '')) return book;
+  const { author: _author, ...rest } = book;
+  return rest;
 }
 export function CatalogManager({
   token,
@@ -315,7 +329,11 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
                     return;
                   await updateAdminProduct(token, editing.id, updateInput, preview.previewToken);
                 } else {
-                  await createAdminProduct(token, input, requestKey);
+                  await createAdminProduct(
+                    token,
+                    adminProductCreateInputSchema.parse(input),
+                    requestKey,
+                  );
                 }
                 setCreating(false);
                 setEditing(null);
@@ -777,6 +795,12 @@ function ProductForm({
   const savingRef = useRef(false);
   const [hasPendingDraft, setHasPendingDraft] = useState(false);
   const editingExisting = 'productVersion' in initial;
+  // Legacy migrated books can carry a real NULL author. Keep it as null so an
+  // unrelated edit omits the field instead of converting it to an empty string.
+  const initialBookAuthor: string | null = initial.book
+    ? (initial.book.author as string | null)
+    : null;
+  const legacyNullAuthor = editingExisting && initialBookAuthor === null;
   const [v, setV] = useState<AdminProductInput>({
     name: initial.name,
     description: initial.description,
@@ -989,12 +1013,25 @@ function ProductForm({
         nonBook.book = null;
         delete nonBook.expectedBookVersion;
         delete nonBook.expectedEditionVersion;
-        await submitProduct(nonBook);
+        if (editingExisting) {
+          await onSave(adminProductUpdateInputSchema.parse(nonBook), crypto.randomUUID());
+        } else {
+          await submitProduct(nonBook);
+        }
+      } else if (editingExisting) {
+        await onSave(
+          adminProductUpdateInputSchema.parse({
+            ...next,
+            name: next.book?.title ?? next.name,
+            book: omitUnchangedBookAuthor(next.book, initialBookAuthor),
+          }),
+          crypto.randomUUID(),
+        );
       } else {
-        const bookInput = { ...next, name: next.book?.title ?? next.name };
         await submitProduct({
-          ...bookInput,
-          sku: editingExisting ? bookInput.sku : { ...bookInput.sku, code: undefined },
+          ...next,
+          name: next.book?.title ?? next.name,
+          sku: { ...next.sku, code: undefined },
         });
       }
     } catch (reason) {
@@ -1169,7 +1206,7 @@ function ProductForm({
           <label>
             作者
             <input
-              required
+              required={!legacyNullAuthor}
               value={v.book?.author ?? ''}
               disabled={saving}
               onChange={(e) => updateBook('author', e.target.value)}

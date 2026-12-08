@@ -1124,12 +1124,24 @@ export class CommerceService {
     ) {
       throw new CommerceError('INVALID_INPUT', 'Invalid ISBN');
     }
-    const bookChanged = Boolean(
+    if (
+      current.book?.author !== null &&
+      normalizedBook?.author !== undefined &&
+      !normalizedBook.author.trim()
+    ) {
+      throw new CommerceError('INVALID_INPUT', 'Existing book author cannot be cleared');
+    }
+    const bookTitleChanged = Boolean(
+      current.book && normalizedBook && normalizedBook.title !== current.book.title,
+    );
+    // Omitting author on an unrelated edit must preserve a legacy NULL author.
+    const bookAuthorChanged = Boolean(
       current.book &&
       normalizedBook &&
-      (normalizedBook.title !== current.book.title ||
-        normalizedBook.author !== current.book.author),
+      normalizedBook.author !== undefined &&
+      normalizedBook.author !== current.book.author,
     );
+    const bookChanged = bookTitleChanged || bookAuthorChanged;
     const editionChanged = Boolean(
       current.book &&
       normalizedBook &&
@@ -1198,7 +1210,7 @@ export class CommerceService {
             .update(books)
             .set({
               title: normalizedBook!.title,
-              author: normalizedBook!.author,
+              ...(normalizedBook!.author !== undefined ? { author: normalizedBook!.author } : {}),
               version: sql`${books.version} + 1`,
               updatedAt: new Date(),
             })
