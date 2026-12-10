@@ -15,6 +15,7 @@ export type MeipingExecutionAuthority =
       approvalId: string;
       storeIds: string[];
       sourceChecksums: string[];
+      expiresAtEpoch: number;
     };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -65,7 +66,23 @@ export function resolveMeipingExecutionAuthority(
   if (sourceChecksums.length === 0 || sourceChecksums.some((hash) => !sha256.test(hash))) {
     return { enabled: false, mode: 'DISABLED', reason: 'valid source checksum required' };
   }
-  return { enabled: true, mode: 'PRODUCTION_BOUNDED', approvalId, storeIds, sourceChecksums };
+  const expiresRaw = (env.MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH ?? '').trim();
+  const expiresAtEpoch = Number(expiresRaw);
+  if (!/^[0-9]{10,12}$/u.test(expiresRaw) || expiresAtEpoch <= Math.floor(Date.now() / 1000)) {
+    return {
+      enabled: false,
+      mode: 'DISABLED',
+      reason: 'valid unexpired approval deadline required',
+    };
+  }
+  return {
+    enabled: true,
+    mode: 'PRODUCTION_BOUNDED',
+    approvalId,
+    storeIds,
+    sourceChecksums,
+    expiresAtEpoch,
+  };
 }
 
 /** Extra production-only bounds enforced by the execute step. */
@@ -73,13 +90,16 @@ export type MeipingProductionBounds = {
   approvalId: string;
   storeIds: string[];
   sourceChecksums: string[];
+  expiresAtEpoch: number;
 };
 
 export function checkMeipingProductionBounds(
   bounds: MeipingProductionBounds,
   storeId: string,
   sourceChecksum: string,
-): 'OK' | 'STORE_SCOPE_FORBIDDEN' | 'INVALID_SOURCE' {
+  nowEpoch = Math.floor(Date.now() / 1000),
+): 'OK' | 'STORE_SCOPE_FORBIDDEN' | 'INVALID_SOURCE' | 'EXECUTION_EXPIRED' {
+  if (nowEpoch > bounds.expiresAtEpoch) return 'EXECUTION_EXPIRED';
   if (!bounds.storeIds.includes(storeId)) return 'STORE_SCOPE_FORBIDDEN';
   if (!bounds.sourceChecksums.includes(sourceChecksum.toLowerCase())) return 'INVALID_SOURCE';
   return 'OK';

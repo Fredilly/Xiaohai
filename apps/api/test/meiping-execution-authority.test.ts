@@ -43,6 +43,7 @@ describe('Meiping execution authority', () => {
         MEIPING_IMPORT_APPROVAL_ID: '123456',
         MEIPING_IMPORT_APPROVED_STORE_IDS: storeA,
         MEIPING_IMPORT_APPROVED_SOURCE_SHA256: checksum,
+        MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: '2000000000',
       }),
     ).toMatchObject({
       enabled: true,
@@ -61,6 +62,7 @@ describe('Meiping execution authority', () => {
       MEIPING_IMPORT_APPROVAL_ID: '123456',
       MEIPING_IMPORT_APPROVED_STORE_IDS: `${storeA},${storeB}`,
       MEIPING_IMPORT_APPROVED_SOURCE_SHA256: checksum,
+      MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: '2000000000',
     };
     expect(resolveMeipingExecutionAuthority(base).enabled).toBe(true);
     for (const override of [
@@ -68,16 +70,26 @@ describe('Meiping execution authority', () => {
       { MEIPING_IMPORT_APPROVED_STORE_IDS: 'not-a-uuid' },
       { MEIPING_IMPORT_APPROVED_SOURCE_SHA256: 'xyz' },
       { MEIPING_IMPORT_APPROVED_SOURCE_SHA256: '' },
+      { MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: '1000000000' },
+      { MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: 'soon' },
     ]) {
       expect(resolveMeipingExecutionAuthority({ ...base, ...override }).enabled).toBe(false);
     }
   });
 
   it('bounds execution to the approved store and source checksum', () => {
-    const bounds = { approvalId: '123456', storeIds: [storeA], sourceChecksums: [checksum] };
+    const bounds = {
+      approvalId: '123456',
+      storeIds: [storeA],
+      sourceChecksums: [checksum],
+      expiresAtEpoch: 2_000_000_000,
+    };
     expect(checkMeipingProductionBounds(bounds, storeA, checksum)).toBe('OK');
     expect(checkMeipingProductionBounds(bounds, storeA, checksum.toUpperCase())).toBe('OK');
     expect(checkMeipingProductionBounds(bounds, storeB, checksum)).toBe('STORE_SCOPE_FORBIDDEN');
     expect(checkMeipingProductionBounds(bounds, storeA, 'b'.repeat(64))).toBe('INVALID_SOURCE');
+    expect(checkMeipingProductionBounds(bounds, storeA, checksum, 2_000_000_001)).toBe(
+      'EXECUTION_EXPIRED',
+    );
   });
 });

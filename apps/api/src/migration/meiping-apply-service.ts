@@ -277,6 +277,7 @@ export class MeipingApplyService {
           if (bound === 'STORE_SCOPE_FORBIDDEN')
             throw new MeipingApplyError('STORE_SCOPE_FORBIDDEN');
           if (bound === 'INVALID_SOURCE') throw new MeipingApplyError('INVALID_SOURCE');
+          if (bound === 'EXECUTION_EXPIRED') throw new MeipingApplyError('EXECUTION_DISABLED');
         }
         const plan = await this.inspectPlan(
           this.buildPlan(session, report, decisions, corrections, reviews),

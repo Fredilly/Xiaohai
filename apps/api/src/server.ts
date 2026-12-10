@@ -194,6 +194,7 @@ registerMeipingApplyRoutes(app, {
           approvalId: meipingExecutionAuthority.approvalId,
           storeIds: meipingExecutionAuthority.storeIds,
           sourceChecksums: meipingExecutionAuthority.sourceChecksums,
+          expiresAtEpoch: meipingExecutionAuthority.expiresAtEpoch,
         }
       : null,
   ),

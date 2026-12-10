@@ -71,7 +71,7 @@ suite('Meiping import authority provisioning', () => {
     const sysid = systemRows[0]?.sysid ?? '';
 
     const run = (overrides: Record<string, string> = {}) =>
-      spawnSync(process.execPath, [cli], {
+      spawnSync(process.execPath, ['--conditions=development', '--import', 'tsx/esm', cli], {
         encoding: 'utf8',
         env: {
           ...process.env,
@@ -104,6 +104,10 @@ suite('Meiping import authority provisioning', () => {
     const noScopeRun = run({ MEIPING_GRANT_EXECUTE_LOGIN: login('grant.noscope') });
     expect(noScopeRun.status).not.toBe(0);
     expect(noScopeRun.stderr).toContain('MEIPING_GRANT_REFUSED');
+
+    const duplicateRun = run({ MEIPING_GRANT_APPROVE_LOGIN: login('grant.preview') });
+    expect(duplicateRun.status).not.toBe(0);
+    expect(duplicateRun.stderr).toContain('MEIPING_GRANT_REFUSED');
 
     const success = run();
     expect(success.status, success.stderr).toBe(0);
