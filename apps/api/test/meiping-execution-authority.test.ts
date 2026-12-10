@@ -5,6 +5,7 @@ import { checkMeipingProductionBounds } from '../src/migration/meiping-execution
 const storeA = '11111111-1111-4111-8111-111111111111';
 const storeB = '22222222-2222-4222-8222-222222222222';
 const checksum = 'a'.repeat(64);
+const batchA = '33333333-3333-4333-8333-333333333333';
 
 describe('Meiping execution authority', () => {
   it('is disabled by default', () => {
@@ -43,6 +44,7 @@ describe('Meiping execution authority', () => {
         MEIPING_IMPORT_APPROVAL_ID: '123456',
         MEIPING_IMPORT_APPROVED_STORE_IDS: storeA,
         MEIPING_IMPORT_APPROVED_SOURCE_SHA256: checksum,
+        MEIPING_IMPORT_APPROVED_BATCH_IDS: batchA,
         MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: '2000000000',
       }),
     ).toMatchObject({
@@ -51,6 +53,7 @@ describe('Meiping execution authority', () => {
       approvalId: '123456',
       storeIds: [storeA],
       sourceChecksums: [checksum],
+      batchIds: [batchA],
     });
   });
 
@@ -62,6 +65,7 @@ describe('Meiping execution authority', () => {
       MEIPING_IMPORT_APPROVAL_ID: '123456',
       MEIPING_IMPORT_APPROVED_STORE_IDS: `${storeA},${storeB}`,
       MEIPING_IMPORT_APPROVED_SOURCE_SHA256: checksum,
+      MEIPING_IMPORT_APPROVED_BATCH_IDS: batchA,
       MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: '2000000000',
     };
     expect(resolveMeipingExecutionAuthority(base).enabled).toBe(true);
@@ -72,6 +76,8 @@ describe('Meiping execution authority', () => {
       { MEIPING_IMPORT_APPROVED_SOURCE_SHA256: '' },
       { MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: '1000000000' },
       { MEIPING_IMPORT_APPROVAL_EXPIRES_EPOCH: 'soon' },
+      { MEIPING_IMPORT_APPROVED_BATCH_IDS: 'not-a-uuid' },
+      { MEIPING_IMPORT_APPROVED_BATCH_IDS: '' },
     ]) {
       expect(resolveMeipingExecutionAuthority({ ...base, ...override }).enabled).toBe(false);
     }
@@ -82,13 +88,26 @@ describe('Meiping execution authority', () => {
       approvalId: '123456',
       storeIds: [storeA],
       sourceChecksums: [checksum],
+      batchIds: [batchA],
       expiresAtEpoch: 2_000_000_000,
     };
-    expect(checkMeipingProductionBounds(bounds, storeA, checksum)).toBe('OK');
-    expect(checkMeipingProductionBounds(bounds, storeA, checksum.toUpperCase())).toBe('OK');
-    expect(checkMeipingProductionBounds(bounds, storeB, checksum)).toBe('STORE_SCOPE_FORBIDDEN');
-    expect(checkMeipingProductionBounds(bounds, storeA, 'b'.repeat(64))).toBe('INVALID_SOURCE');
-    expect(checkMeipingProductionBounds(bounds, storeA, checksum, 2_000_000_001)).toBe(
+    expect(checkMeipingProductionBounds(bounds, batchA, storeA, checksum)).toBe('OK');
+    expect(checkMeipingProductionBounds(bounds, batchA, storeA, checksum.toUpperCase())).toBe('OK');
+    expect(
+      checkMeipingProductionBounds(
+        bounds,
+        '44444444-4444-4444-8444-444444444444',
+        storeA,
+        checksum,
+      ),
+    ).toBe('BATCH_NOT_APPROVED');
+    expect(checkMeipingProductionBounds(bounds, batchA, storeB, checksum)).toBe(
+      'STORE_SCOPE_FORBIDDEN',
+    );
+    expect(checkMeipingProductionBounds(bounds, batchA, storeA, 'b'.repeat(64))).toBe(
+      'INVALID_SOURCE',
+    );
+    expect(checkMeipingProductionBounds(bounds, batchA, storeA, checksum, 2_000_000_001)).toBe(
       'EXECUTION_EXPIRED',
     );
   });

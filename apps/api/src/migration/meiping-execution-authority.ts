@@ -15,6 +15,7 @@ export type MeipingExecutionAuthority =
       approvalId: string;
       storeIds: string[];
       sourceChecksums: string[];
+      batchIds: string[];
       expiresAtEpoch: number;
     };
 
@@ -60,6 +61,10 @@ export function resolveMeipingExecutionAuthority(
   if (storeIds.length === 0 || storeIds.some((id) => !uuid.test(id))) {
     return { enabled: false, mode: 'DISABLED', reason: 'valid store allowlist required' };
   }
+  const batchIds = splitList(env.MEIPING_IMPORT_APPROVED_BATCH_IDS);
+  if (batchIds.length === 0 || batchIds.some((id) => !uuid.test(id))) {
+    return { enabled: false, mode: 'DISABLED', reason: 'valid batch allowlist required' };
+  }
   const sourceChecksums = splitList(env.MEIPING_IMPORT_APPROVED_SOURCE_SHA256).map((hash) =>
     hash.toLowerCase(),
   );
@@ -81,6 +86,7 @@ export function resolveMeipingExecutionAuthority(
     approvalId,
     storeIds,
     sourceChecksums,
+    batchIds,
     expiresAtEpoch,
   };
 }
@@ -90,16 +96,19 @@ export type MeipingProductionBounds = {
   approvalId: string;
   storeIds: string[];
   sourceChecksums: string[];
+  batchIds: string[];
   expiresAtEpoch: number;
 };
 
 export function checkMeipingProductionBounds(
   bounds: MeipingProductionBounds,
+  batchId: string,
   storeId: string,
   sourceChecksum: string,
   nowEpoch = Math.floor(Date.now() / 1000),
-): 'OK' | 'STORE_SCOPE_FORBIDDEN' | 'INVALID_SOURCE' | 'EXECUTION_EXPIRED' {
+): 'OK' | 'BATCH_NOT_APPROVED' | 'STORE_SCOPE_FORBIDDEN' | 'INVALID_SOURCE' | 'EXECUTION_EXPIRED' {
   if (nowEpoch > bounds.expiresAtEpoch) return 'EXECUTION_EXPIRED';
+  if (!bounds.batchIds.includes(batchId)) return 'BATCH_NOT_APPROVED';
   if (!bounds.storeIds.includes(storeId)) return 'STORE_SCOPE_FORBIDDEN';
   if (!bounds.sourceChecksums.includes(sourceChecksum.toLowerCase())) return 'INVALID_SOURCE';
   return 'OK';
