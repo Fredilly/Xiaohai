@@ -374,7 +374,7 @@ export type MeipingImportPlan = {
 export type MeipingImportPreview = {
   batchId: string;
   created: boolean;
-  status: 'PREVIEW' | 'APPROVED' | 'SUCCEEDED';
+  status: 'PREVIEW' | 'APPROVED' | 'EXECUTING' | 'FAILED' | 'SUCCEEDED';
   plan: MeipingImportPlan;
   canExecute: boolean;
 };
