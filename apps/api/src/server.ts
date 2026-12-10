@@ -61,6 +61,7 @@ import { registerMeipingXlsRoutes } from './migration/meiping-xls-routes.js';
 import { MeipingReviewService } from './migration/meiping-review-service.js';
 import { registerMeipingReviewRoutes } from './migration/meiping-review-routes.js';
 import { MeipingApplyService } from './migration/meiping-apply-service.js';
+import { resolveMeipingExecutionAuthority } from './migration/meiping-execution-authority.js';
 import { registerMeipingApplyRoutes } from './migration/meiping-apply-routes.js';
 import { RentalService } from './rental/rental-service.js';
 import { registerRentalRoutes } from './rental/rental-routes.js';
@@ -183,13 +184,20 @@ registerMeipingReviewRoutes(app, {
   inventory,
   db,
 });
+const meipingExecutionAuthority = resolveMeipingExecutionAuthority(process.env);
 registerMeipingApplyRoutes(app, {
   apply: new MeipingApplyService(
     db,
-    process.env.MEIPING_IMPORT_EXECUTION_ENABLED === 'true' &&
-      process.env.MEIPING_IMPORT_EXECUTION_CONFIRMATION === 'LOCAL_ONLY' &&
-      process.env.APP_ENV !== 'production' &&
-      process.env.NODE_ENV !== 'production',
+    meipingExecutionAuthority.enabled,
+    meipingExecutionAuthority.enabled && meipingExecutionAuthority.mode === 'PRODUCTION_BOUNDED'
+      ? {
+          approvalId: meipingExecutionAuthority.approvalId,
+          storeIds: meipingExecutionAuthority.storeIds,
+          sourceChecksums: meipingExecutionAuthority.sourceChecksums,
+          batchIds: meipingExecutionAuthority.batchIds,
+          expiresAtEpoch: meipingExecutionAuthority.expiresAtEpoch,
+        }
+      : null,
   ),
   staffAuthorization,
   stores,
