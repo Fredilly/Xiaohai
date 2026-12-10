@@ -4,14 +4,16 @@ import { isPublicAiCreationEnabled, isPublicTransactionEnabled } from './config'
 afterEach(() => vi.unstubAllGlobals());
 
 describe('release transaction visibility', () => {
-  it.each(['develop', 'trial'])('keeps %s UAT workflows available', (envVersion) => {
-    vi.stubGlobal('wx', { getAccountInfoSync: () => ({ miniProgram: { envVersion } }) });
+  it('keeps develop UAT workflows available', () => {
+    vi.stubGlobal('wx', {
+      getAccountInfoSync: () => ({ miniProgram: { envVersion: 'develop' } }),
+    });
     expect(isPublicTransactionEnabled()).toBe(true);
     expect(isPublicAiCreationEnabled()).toBe(true);
   });
 
-  it('freezes transaction CTAs in the published release', () => {
-    vi.stubGlobal('wx', { getAccountInfoSync: () => ({ miniProgram: { envVersion: 'release' } }) });
+  it.each(['trial', 'release'] as const)('freezes transaction CTAs in %s', (envVersion) => {
+    vi.stubGlobal('wx', { getAccountInfoSync: () => ({ miniProgram: { envVersion } }) });
     expect(isPublicTransactionEnabled()).toBe(false);
     expect(isPublicAiCreationEnabled()).toBe(false);
   });
