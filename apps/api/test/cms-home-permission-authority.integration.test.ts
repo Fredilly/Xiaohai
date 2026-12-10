@@ -182,5 +182,10 @@ suite('bounded CMS HOME permission authority', () => {
       .from(staffRoles)
       .where(eq(staffRoles.roleId, unrelatedRole!.id));
     expect(unrelatedAssignment).toHaveLength(1);
+
+    const replay = run();
+    expect(replay.status).not.toBe(0);
+    expect(replay.stderr).toContain('approval already consumed');
+    expect(await state()).toEqual([{ roles: 0, role_permissions: 0, staff_roles: 0, audits: 2 }]);
   }, 180_000);
 });

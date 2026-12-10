@@ -141,6 +141,20 @@ async function main() {
         .where(eq(roles.key, ROLE_KEY))
         .limit(1);
 
+      // The grant audit survives RETIRE and is the durable, transaction-locked
+      // approval-consumption record. A deleted one-shot role must never make
+      // the same approval reusable.
+      const consumedResult = await tx.execute(sql`
+        select count(*)::int as count
+        from audit_logs
+        where action_key = 'cms.home.authority.grant'
+          and metadata ->> 'approvalId' = ${approvalId}
+      `);
+      const consumedCount = Number((consumedResult.rows ?? consumedResult)[0]?.count ?? 0);
+      if (mode === 'GRANT' && consumedCount > 0) {
+        throw new GrantError('approval already consumed');
+      }
+
       if (mode === 'RETIRE') {
         if (
           !existingRole ||
