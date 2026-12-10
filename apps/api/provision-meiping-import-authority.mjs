@@ -2,7 +2,11 @@
 /**
  * One-time, operator-only Meiping import authority provisioning / retirement.
  *
- * Runs inside the exact pinned API runtime, no image change. Example:
+ * Two-person model:
+ *   - import operator (Lin Jing): meiping.import.preview + .execute
+ *   - independent approver (Fred): meiping.import.approve
+ *
+ * Runs inside the exact pinned API runtime, no image change:
  *
  *   docker run --rm -i --network <production-network> --env-file production.env \
  *     -e MEIPING_GRANT_MODE=GRANT \
@@ -10,20 +14,16 @@
  *     -e MEIPING_GRANT_OPERATOR_ACCOUNT_ID=<global-staff-manage-uuid> \
  *     -e MEIPING_GRANT_APPROVAL_ID=<owner-approval-id> \
  *     -e MEIPING_GRANT_STORE_ID=<approved-store-uuid> \
- *     -e MEIPING_GRANT_PREVIEW_LOGIN=<login> \
- *     -e MEIPING_GRANT_APPROVE_LOGIN=<login> \
- *     -e MEIPING_GRANT_EXECUTE_LOGIN=<login> \
+ *     -e MEIPING_GRANT_IMPORT_OPERATOR_LOGIN=<linjing-login> \
+ *     -e MEIPING_GRANT_APPROVER_LOGIN=<fred-login> \
  *     -e MEIPING_GRANT_EXPECTED_DATABASE=<db> \
  *     -e MEIPING_GRANT_EXPECTED_SYSTEM_IDENTIFIER=<id> \
  *     -v /secure/provision-meiping-import-authority.mjs:/app/apps/api/provision-meiping-import-authority.mjs:ro \
  *     --entrypoint node <API_IMAGE>@<DIGEST> \
  *     /app/apps/api/provision-meiping-import-authority.mjs
  *
- * GRANT creates three single-purpose roles on three named existing accounts and
- * records the real operator as the audit actor. RETIRE removes the same roles,
- * their permission links and assignments, and audits the removal. It never
- * changes the owner account, creates accounts/stores/scopes, or enables the
- * execution flag.
+ * It never changes the owner account, creates accounts/stores/scopes, or
+ * enables the execution flag.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -41,19 +41,14 @@ const PERMISSIONS = [
 ];
 const ROLES = [
   {
-    key: 'MEIPING_IMPORT_PREVIEW',
-    permission: 'meiping.import.preview',
-    env: 'MEIPING_GRANT_PREVIEW_LOGIN',
+    key: 'MEIPING_IMPORT_OPERATOR',
+    permissions: ['meiping.import.preview', 'meiping.import.execute'],
+    env: 'MEIPING_GRANT_IMPORT_OPERATOR_LOGIN',
   },
   {
-    key: 'MEIPING_IMPORT_APPROVE',
-    permission: 'meiping.import.approve',
-    env: 'MEIPING_GRANT_APPROVE_LOGIN',
-  },
-  {
-    key: 'MEIPING_IMPORT_EXECUTE',
-    permission: 'meiping.import.execute',
-    env: 'MEIPING_GRANT_EXECUTE_LOGIN',
+    key: 'MEIPING_IMPORT_APPROVER',
+    permissions: ['meiping.import.approve'],
+    env: 'MEIPING_GRANT_APPROVER_LOGIN',
   },
 ];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -78,9 +73,9 @@ async function main() {
 
   const logins = ROLES.map((role) => (process.env[role.env] ?? '').trim().toLowerCase());
   if (logins.some((login) => !/^[a-z0-9][a-z0-9._-]{2,63}$/u.test(login))) {
-    refuse('three valid login identifiers required');
+    refuse('two valid login identifiers required');
   }
-  if (new Set(logins).size !== 3) refuse('the three operators must be distinct accounts');
+  if (new Set(logins).size !== 2) refuse('operator and approver must be distinct accounts');
 
   const [dbModule, drizzleModule] = await Promise.all([
     import('@xiaohai/db'),
@@ -153,7 +148,7 @@ async function main() {
         })
         .from(staffAccounts)
         .where(inArray(staffAccounts.loginIdentifier, logins));
-      if (accounts.length !== 3) throw new GrantError('one or more named accounts do not exist');
+      if (accounts.length !== 2) throw new GrantError('one or more named accounts do not exist');
       const byLogin = new Map(accounts.map((account) => [account.login, account]));
 
       if (mode === 'GRANT') {
@@ -186,20 +181,17 @@ async function main() {
             );
           }
         }
-      }
 
-      const existingImportPermissions = await tx
-        .select({ login: staffAccounts.loginIdentifier, key: permissions.key })
-        .from(staffRoles)
-        .innerJoin(staffAccounts, eq(staffRoles.staffAccountId, staffAccounts.id))
-        .innerJoin(rolePermissions, eq(staffRoles.roleId, rolePermissions.roleId))
-        .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
-        .where(inArray(staffAccounts.loginIdentifier, logins));
-      if (
-        mode === 'GRANT' &&
-        existingImportPermissions.some((row) => row.key.startsWith('meiping.import.'))
-      ) {
-        throw new GrantError('a target account already holds a Meiping import permission');
+        const existingImportPermissions = await tx
+          .select({ login: staffAccounts.loginIdentifier, key: permissions.key })
+          .from(staffRoles)
+          .innerJoin(staffAccounts, eq(staffRoles.staffAccountId, staffAccounts.id))
+          .innerJoin(rolePermissions, eq(staffRoles.roleId, rolePermissions.roleId))
+          .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+          .where(inArray(staffAccounts.loginIdentifier, logins));
+        if (existingImportPermissions.some((row) => row.key.startsWith('meiping.import.'))) {
+          throw new GrantError('a target account already holds a Meiping import permission');
+        }
       }
 
       const existingRoles = await tx
@@ -214,13 +206,12 @@ async function main() {
 
       if (mode === 'RETIRE') {
         if (existingRoles.length !== ROLES.length) {
-          throw new GrantError('all three authority roles must exist to retire');
+          throw new GrantError('all authority roles must exist to retire');
         }
         const retired = [];
         for (const [index, definition] of ROLES.entries()) {
           const role = existingRoles.find((row) => row.key === definition.key);
-          const login = logins[index];
-          const account = byLogin.get(login);
+          const account = byLogin.get(logins[index]);
           const assignments = await tx
             .select({ staffAccountId: staffRoles.staffAccountId })
             .from(staffRoles)
@@ -230,19 +221,16 @@ async function main() {
               `role ${definition.key} is not assigned exactly to the approved account`,
             );
           }
-          const rolePermissionRows = await tx
-            .select({ permissionId: rolePermissions.permissionId })
+          const linked = await tx
+            .select({ key: permissions.key })
             .from(rolePermissions)
+            .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
             .where(eq(rolePermissions.roleId, role.id));
-          if (rolePermissionRows.length !== 1) {
+          const actual = linked.map((row) => row.key).sort();
+          if (JSON.stringify(actual) !== JSON.stringify([...definition.permissions].sort())) {
             throw new GrantError(`role ${definition.key} has unexpected permissions`);
           }
-          const removedLinks = await tx
-            .delete(staffRoles)
-            .where(eq(staffRoles.roleId, role.id))
-            .returning({ roleId: staffRoles.roleId });
-          if (removedLinks.length !== 1)
-            throw new GrantError('role assignment missing for retirement');
+          await tx.delete(staffRoles).where(eq(staffRoles.roleId, role.id));
           await tx.delete(rolePermissions).where(eq(rolePermissions.roleId, role.id));
           await tx.delete(roles).where(eq(roles.id, role.id));
           await tx.insert(auditLogs).values({
@@ -257,14 +245,14 @@ async function main() {
               targetDatabase: expectedDatabase,
               systemIdentifier: expectedSystemIdentifier,
               targetAccountId: account.id,
-              targetLogin: login,
+              targetLogin: logins[index],
               roleKey: definition.key,
-              permissionKey: definition.permission,
+              permissionKeys: definition.permissions,
               approvedStoreId,
               utc: new Date().toISOString(),
             },
           });
-          retired.push(`${login}|${definition.key}`);
+          retired.push(`${logins[index]}|${definition.key}|${definition.permissions.join(',')}`);
         }
         return { action: 'RETIRE', rows: retired };
       }
@@ -283,13 +271,13 @@ async function main() {
           ),
         );
       const permissionId = new Map(permissionRows.map((row) => [row.key, row.id]));
-      if (permissionRows.length !== PERMISSIONS.length)
+      if (permissionRows.length !== PERMISSIONS.length) {
         throw new GrantError('permission provisioning failed');
+      }
 
       const granted = [];
       for (const [index, definition] of ROLES.entries()) {
-        const login = logins[index];
-        const account = byLogin.get(login);
+        const account = byLogin.get(logins[index]);
         const [role] = await tx
           .insert(roles)
           .values({
@@ -299,10 +287,12 @@ async function main() {
           })
           .returning({ id: roles.id });
         if (!role) throw new GrantError('role creation failed');
-        await tx.insert(rolePermissions).values({
-          roleId: role.id,
-          permissionId: permissionId.get(definition.permission),
-        });
+        await tx.insert(rolePermissions).values(
+          definition.permissions.map((permission) => ({
+            roleId: role.id,
+            permissionId: permissionId.get(permission),
+          })),
+        );
         await tx.insert(staffRoles).values({ staffAccountId: account.id, roleId: role.id });
         await tx.insert(auditLogs).values({
           actorStaffAccountId: operatorAccountId,
@@ -316,14 +306,14 @@ async function main() {
             targetDatabase: expectedDatabase,
             systemIdentifier: expectedSystemIdentifier,
             targetAccountId: account.id,
-            targetLogin: login,
+            targetLogin: logins[index],
             roleKey: definition.key,
-            permissionKey: definition.permission,
+            permissionKeys: definition.permissions,
             approvedStoreId,
             utc: new Date().toISOString(),
           },
         });
-        granted.push(`${login}|${definition.key}|${definition.permission}`);
+        granted.push(`${logins[index]}|${definition.key}|${definition.permissions.join(',')}`);
       }
       return { action: 'GRANT', rows: granted };
     });

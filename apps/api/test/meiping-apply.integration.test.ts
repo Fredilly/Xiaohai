@@ -334,6 +334,12 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
     });
     expect(preview.plan).toMatchObject({ totalRows: 2, includedRows: 2, excludedRows: 0 });
     await expect(
+      apply.execute(preview.batchId, store!.id, {
+        actorStaffAccountId: actor!.id,
+        requestId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+    await expect(
       apply.approve(preview.batchId, store!.id, {
         actorStaffAccountId: actor!.id,
         requestId: randomUUID(),
@@ -344,8 +350,14 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
       requestId: randomUUID(),
     });
     await expect(
-      new MeipingApplyService(database!.db, false).execute(preview.batchId, store!.id, {
+      apply.execute(preview.batchId, store!.id, {
         actorStaffAccountId: approver!.id,
+        requestId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'APPROVAL_SEPARATION_REQUIRED' });
+    await expect(
+      new MeipingApplyService(database!.db, false).execute(preview.batchId, store!.id, {
+        actorStaffAccountId: actor!.id,
         requestId: randomUUID(),
       }),
     ).rejects.toThrow(MeipingApplyError);
@@ -364,7 +376,7 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
     );
     await expect(
       apply.execute(preview.batchId, store!.id, {
-        actorStaffAccountId: approver!.id,
+        actorStaffAccountId: actor!.id,
         requestId: randomUUID(),
       }),
     ).rejects.toThrow(MeipingApplyError);
@@ -377,15 +389,19 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
       requestId: randomUUID(),
     });
     const executed = await apply.execute(preview.batchId, store!.id, {
-      actorStaffAccountId: approver!.id,
+      actorStaffAccountId: actor!.id,
       requestId: randomUUID(),
     });
     expect(executed).toMatchObject({
       status: 'SUCCEEDED',
       result: { writtenRows: 2, countedQuantity: 3 },
     });
+    const beforeRetry = await database!.db
+      .select()
+      .from(storeInventory)
+      .where(eq(storeInventory.storeId, store!.id));
     const retry = await apply.execute(preview.batchId, store!.id, {
-      actorStaffAccountId: approver!.id,
+      actorStaffAccountId: actor!.id,
       requestId: randomUUID(),
     });
     expect(retry).toMatchObject({ status: 'SUCCEEDED' });
@@ -393,6 +409,7 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
       .select()
       .from(storeInventory)
       .where(eq(storeInventory.storeId, store!.id));
+    expect(stocks).toEqual(beforeRetry);
     expect(stocks.reduce((sum, item) => sum + item.onHand, 0)).toBe(3);
     const transactions = await database!.db
       .select()

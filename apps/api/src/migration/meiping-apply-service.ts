@@ -261,6 +261,12 @@ export class MeipingApplyService {
         }
         if (!this.executionEnabled) throw new MeipingApplyError('EXECUTION_DISABLED');
         if (batch.status !== 'APPROVED') throw new MeipingApplyError('APPROVAL_REQUIRED');
+        if (
+          !batch.approvedByStaffAccountId ||
+          batch.approvedByStaffAccountId === audit.actorStaffAccountId
+        ) {
+          throw new MeipingApplyError('APPROVAL_SEPARATION_REQUIRED');
+        }
         const { session, report, decisions, corrections, reviews } = await this.loadReview(
           batch.reviewSessionId,
           storeId,
