@@ -154,30 +154,37 @@ async function main() {
         .from(staffAccounts)
         .where(inArray(staffAccounts.loginIdentifier, logins));
       if (accounts.length !== 3) throw new GrantError('one or more named accounts do not exist');
-      if (accounts.some((account) => !account.enabled))
-        throw new GrantError('named account is disabled');
       const byLogin = new Map(accounts.map((account) => [account.login, account]));
 
-      const scopes = await tx
-        .select({
-          staffAccountId: staffDataScopes.staffAccountId,
-          scopeId: staffDataScopes.scopeId,
-        })
-        .from(staffDataScopes)
-        .where(
-          and(
+      if (mode === 'GRANT') {
+        if (accounts.some((account) => !account.enabled)) {
+          throw new GrantError('named account is disabled');
+        }
+        const scopes = await tx
+          .select({
+            staffAccountId: staffDataScopes.staffAccountId,
+            scopeType: staffDataScopes.scopeType,
+            scopeId: staffDataScopes.scopeId,
+          })
+          .from(staffDataScopes)
+          .where(
             inArray(
               staffDataScopes.staffAccountId,
               accounts.map((account) => account.id),
             ),
-            eq(staffDataScopes.scopeType, 'STORE'),
-          ),
-        );
-      for (const login of logins) {
-        const account = byLogin.get(login);
-        const own = scopes.filter((scope) => scope.staffAccountId === account.id);
-        if (own.length !== 1 || own[0].scopeId !== approvedStoreId) {
-          throw new GrantError(`account ${login} must have exactly the approved STORE scope`);
+          );
+        for (const login of logins) {
+          const account = byLogin.get(login);
+          const own = scopes.filter((scope) => scope.staffAccountId === account.id);
+          if (
+            own.length !== 1 ||
+            own[0].scopeType !== 'STORE' ||
+            own[0].scopeId !== approvedStoreId
+          ) {
+            throw new GrantError(
+              `account ${login} must have exactly the approved STORE scope and no other scope`,
+            );
+          }
         }
       }
 
@@ -214,9 +221,25 @@ async function main() {
           const role = existingRoles.find((row) => row.key === definition.key);
           const login = logins[index];
           const account = byLogin.get(login);
+          const assignments = await tx
+            .select({ staffAccountId: staffRoles.staffAccountId })
+            .from(staffRoles)
+            .where(eq(staffRoles.roleId, role.id));
+          if (assignments.length !== 1 || assignments[0].staffAccountId !== account.id) {
+            throw new GrantError(
+              `role ${definition.key} is not assigned exactly to the approved account`,
+            );
+          }
+          const rolePermissionRows = await tx
+            .select({ permissionId: rolePermissions.permissionId })
+            .from(rolePermissions)
+            .where(eq(rolePermissions.roleId, role.id));
+          if (rolePermissionRows.length !== 1) {
+            throw new GrantError(`role ${definition.key} has unexpected permissions`);
+          }
           const removedLinks = await tx
             .delete(staffRoles)
-            .where(and(eq(staffRoles.roleId, role.id), eq(staffRoles.staffAccountId, account.id)))
+            .where(eq(staffRoles.roleId, role.id))
             .returning({ roleId: staffRoles.roleId });
           if (removedLinks.length !== 1)
             throw new GrantError('role assignment missing for retirement');

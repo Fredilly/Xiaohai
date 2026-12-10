@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   permissions,
   regions,
@@ -168,6 +168,23 @@ suite('Meiping import authority provisioning', () => {
     expect(noPerm.status).not.toBe(0);
     expect(noPerm.stderr).toContain('MEIPING_GRANT_REFUSED');
 
+    await db.insert(staffDataScopes).values({
+      staffAccountId: execute!.id,
+      scopeType: 'GLOBAL',
+      scopeId: null,
+    });
+    const extraScope = run();
+    expect(extraScope.status).not.toBe(0);
+    expect(extraScope.stderr).toContain('MEIPING_GRANT_REFUSED');
+    await db
+      .delete(staffDataScopes)
+      .where(
+        and(
+          eq(staffDataScopes.staffAccountId, execute!.id),
+          eq(staffDataScopes.scopeType, 'GLOBAL'),
+        ),
+      );
+
     const success = run();
     expect(success.status, success.stderr).toBe(0);
     expect(success.stdout).toContain('MEIPING_GRANT_OK');
@@ -180,12 +197,58 @@ suite('Meiping import authority provisioning', () => {
     expect(rerun.status).not.toBe(0);
     expect(rerun.stderr).toContain('MEIPING_GRANT_REFUSED');
 
+    const authorityRoles = await db
+      .select({ id: roles.id, key: roles.key })
+      .from(roles)
+      .where(
+        inArray(roles.key, [
+          'MEIPING_IMPORT_PREVIEW',
+          'MEIPING_IMPORT_APPROVE',
+          'MEIPING_IMPORT_EXECUTE',
+        ]),
+      );
+    const executeRole = authorityRoles.find((row) => row.key === 'MEIPING_IMPORT_EXECUTE');
+    await db
+      .delete(staffRoles)
+      .where(
+        and(eq(staffRoles.roleId, executeRole!.id), eq(staffRoles.staffAccountId, execute!.id)),
+      );
+    await db.insert(staffRoles).values({ staffAccountId: approve!.id, roleId: executeRole!.id });
+    const wrongAssignment = run({ MEIPING_GRANT_MODE: 'RETIRE' });
+    expect(wrongAssignment.status).not.toBe(0);
+    expect(wrongAssignment.stderr).toContain('MEIPING_GRANT_REFUSED');
+    expect((await authorityState())[0]).toMatchObject({ roles: 3, staff_roles: 3 });
+    await db
+      .delete(staffRoles)
+      .where(
+        and(eq(staffRoles.roleId, executeRole!.id), eq(staffRoles.staffAccountId, approve!.id)),
+      );
+    await db.insert(staffRoles).values({ staffAccountId: execute!.id, roleId: executeRole!.id });
+
+    await db
+      .update(staffAccounts)
+      .set({ enabled: false })
+      .where(inArray(staffAccounts.id, [preview!.id, approve!.id, execute!.id]));
+    await db
+      .insert(staffDataScopes)
+      .values({ staffAccountId: preview!.id, scopeType: 'GLOBAL', scopeId: null });
+    const [keepRole] = await db
+      .insert(roles)
+      .values({ key: `KEEP_ME_${suffix}`, displayName: 'Unrelated role' })
+      .returning();
+    await db.insert(staffRoles).values({ staffAccountId: preview!.id, roleId: keepRole!.id });
+
     const retire = run({ MEIPING_GRANT_MODE: 'RETIRE' });
     expect(retire.status, retire.stderr).toBe(0);
     expect(retire.stdout).toContain('MEIPING_RETIRE_OK');
     expect(await authorityState()).toEqual([
       { roles: 0, role_permissions: 0, staff_roles: 0, operator_audits: 6 },
     ]);
+    const keepAssignments = await db
+      .select({ id: staffRoles.roleId })
+      .from(staffRoles)
+      .where(eq(staffRoles.roleId, keepRole!.id));
+    expect(keepAssignments).toHaveLength(1);
 
     const secondRetire = run({ MEIPING_GRANT_MODE: 'RETIRE' });
     expect(secondRetire.status).not.toBe(0);
