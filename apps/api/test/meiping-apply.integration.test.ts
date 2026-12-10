@@ -35,6 +35,7 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
     store: '',
     actor: '',
     approver: '',
+    executor: '',
     session: '',
     batch: '',
     existingBook: '',
@@ -125,11 +126,19 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
     if (createdIds.actor)
       await database.db
         .delete(auditLogs)
-        .where(inArray(auditLogs.actorStaffAccountId, [createdIds.actor, createdIds.approver]));
+        .where(
+          inArray(auditLogs.actorStaffAccountId, [
+            createdIds.actor,
+            createdIds.approver,
+            createdIds.executor,
+          ]),
+        );
     if (createdIds.actor)
       await database.db
         .delete(staffAccounts)
-        .where(inArray(staffAccounts.id, [createdIds.actor, createdIds.approver]));
+        .where(
+          inArray(staffAccounts.id, [createdIds.actor, createdIds.approver, createdIds.executor]),
+        );
     await database.pool.end();
   });
 
@@ -143,8 +152,13 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
       .insert(staffAccounts)
       .values({ loginIdentifier: `approve-${suffix}`, passwordHash: 'test-only' })
       .returning({ id: staffAccounts.id });
+    const [executor] = await database!.db
+      .insert(staffAccounts)
+      .values({ loginIdentifier: `execute-${suffix}`, passwordHash: 'test-only' })
+      .returning({ id: staffAccounts.id });
     createdIds.actor = actor!.id;
     createdIds.approver = approver!.id;
+    createdIds.executor = executor!.id;
     const [region] = await database!.db
       .insert(regions)
       .values({
@@ -345,7 +359,7 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
     });
     await expect(
       new MeipingApplyService(database!.db, false).execute(preview.batchId, store!.id, {
-        actorStaffAccountId: approver!.id,
+        actorStaffAccountId: executor!.id,
         requestId: randomUUID(),
       }),
     ).rejects.toThrow(MeipingApplyError);
@@ -364,7 +378,7 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
     );
     await expect(
       apply.execute(preview.batchId, store!.id, {
-        actorStaffAccountId: approver!.id,
+        actorStaffAccountId: executor!.id,
         requestId: randomUUID(),
       }),
     ).rejects.toThrow(MeipingApplyError);
@@ -377,7 +391,7 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
       requestId: randomUUID(),
     });
     const executed = await apply.execute(preview.batchId, store!.id, {
-      actorStaffAccountId: approver!.id,
+      actorStaffAccountId: executor!.id,
       requestId: randomUUID(),
     });
     expect(executed).toMatchObject({
@@ -385,7 +399,7 @@ suite('Meiping guarded apply PostgreSQL integration', () => {
       result: { writtenRows: 2, countedQuantity: 3 },
     });
     const retry = await apply.execute(preview.batchId, store!.id, {
-      actorStaffAccountId: approver!.id,
+      actorStaffAccountId: executor!.id,
       requestId: randomUUID(),
     });
     expect(retry).toMatchObject({ status: 'SUCCEEDED' });

@@ -106,7 +106,11 @@ suite('Meiping guarded apply safety boundaries PostgreSQL integration', () => {
       .insert(staffAccounts)
       .values({ loginIdentifier: `safe-approver-${suffix}`, passwordHash: 'test-only' })
       .returning({ id: staffAccounts.id });
-    ids.staff.push(actor!.id, approver!.id);
+    const [executor] = await database!.db
+      .insert(staffAccounts)
+      .values({ loginIdentifier: `safe-executor-${suffix}`, passwordHash: 'test-only' })
+      .returning({ id: staffAccounts.id });
+    ids.staff.push(actor!.id, approver!.id, executor!.id);
     const [region] = await database!.db
       .insert(regions)
       .values({
@@ -150,6 +154,7 @@ suite('Meiping guarded apply safety boundaries PostgreSQL integration', () => {
     return {
       actor: actor!.id,
       approver: approver!.id,
+      executor: executor!.id,
       storeA: storesCreated[0]!.id,
       storeB: storesCreated[1]!.id,
     };
@@ -260,7 +265,7 @@ suite('Meiping guarded apply safety boundaries PostgreSQL integration', () => {
     ).rejects.toMatchObject({ code: 'STORE_SCOPE_FORBIDDEN' });
     await expect(
       apply.execute(preview.batchId, fixtureData.storeB, {
-        actorStaffAccountId: fixtureData.approver,
+        actorStaffAccountId: fixtureData.executor,
         requestId: randomUUID(),
       }),
     ).rejects.toMatchObject({ code: 'STORE_SCOPE_FORBIDDEN' });
@@ -345,7 +350,7 @@ suite('Meiping guarded apply safety boundaries PostgreSQL integration', () => {
     const executed = await new MeipingApplyService(database!.db, true).execute(
       preview.batchId,
       data.storeA,
-      { actorStaffAccountId: data.approver, requestId: randomUUID() },
+      { actorStaffAccountId: data.executor, requestId: randomUUID() },
     );
     expect(executed.status).toBe('SUCCEEDED');
     const imported = await database!.db
