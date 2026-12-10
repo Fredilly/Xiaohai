@@ -11,21 +11,41 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
+type Context = { storeId: string; sessionId: string; sourceChecksum: string };
+
 export function planSignature(plan: MeipingImportPlan): string {
   return JSON.stringify(plan);
 }
 
-/** A loaded batch must belong to this store/session and the trusted checksum. */
-export function validateLoadedBatch(
+/** Identity only: allows every persisted status to be read, but not acted on. */
+export function validateBatchIdentity(
   batch: MeipingImportBatch,
-  expected: { storeId: string; sessionId: string; sourceChecksum: string },
+  requestedBatchId: string,
+  expected: Context,
 ): string | null {
-  if (batch.storeId !== expected.storeId) return '批次不属于当前门店，已拒绝。';
+  if (batch.id !== requestedBatchId) return '服务器返回的批次 UUID 与请求不一致，已拒绝。';
+  if (batch.storeId !== expected.storeId || batch.plan.storeId !== expected.storeId)
+    return '批次不属于当前门店，已拒绝。';
   if (batch.reviewSessionId !== expected.sessionId) return '批次不属于当前审核 session，已拒绝。';
-  if (!batch.sourceChecksum || batch.sourceChecksum !== expected.sourceChecksum)
+  if (
+    !batch.sourceChecksum ||
+    batch.sourceChecksum !== expected.sourceChecksum ||
+    batch.plan.sourceChecksum !== expected.sourceChecksum
+  )
     return '批次源文件校验和与当前审核不一致，已拒绝。';
-  if (batch.status !== 'PREVIEW' && batch.status !== 'APPROVED')
-    return `批次状态为 ${batch.status}，当前不可批准或执行。`;
+  return null;
+}
+
+/** Action gate: terminal states are readable but never approvable/executable. */
+export function actionStatusProblem(
+  batch: MeipingImportBatch,
+  action: 'APPROVE' | 'EXECUTE',
+): string | null {
+  if (action === 'APPROVE') {
+    return batch.status === 'PREVIEW' ? null : `批次状态为 ${batch.status}，不能批准。`;
+  }
+  if (batch.status !== 'APPROVED') return `批次状态为 ${batch.status}，不能执行。`;
+  if (!batch.canExecute) return '服务器执行开关已关闭，未发送执行请求。';
   return null;
 }
 
@@ -99,64 +119,80 @@ export function MeipingImportApprovalPanel({
   const [loadedPlan, setLoadedPlan] = useState<string | null>(null);
   const [batchIdInput, setBatchIdInput] = useState('');
   const [loadedChecksum, setLoadedChecksum] = useState('');
+  const [queryBatchId, setQueryBatchId] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const requestSequence = useRef(0);
+  const operationContext = useRef(0);
+  const inFlightWrite = useRef<string | null>(null);
 
   useEffect(() => {
-    // A different store/session/identity invalidates any loaded batch.
-    requestSequence.current += 1;
+    operationContext.current += 1;
+    const pending = inFlightWrite.current;
     setPreview(null);
     setLoadedPlan(null);
     setLoadedChecksum('');
     setBatchIdInput('');
-    setStatus('');
+    setQueryBatchId(pending ?? '');
+    setStatus(
+      pending ? `上一会话的写请求已发送，结果未知；请按批次 ${pending} 查询，不要重复操作。` : '',
+    );
   }, [token, storeId, sessionId, sourceChecksum]);
 
-  function clearActionable(message: string) {
+  function isCurrent(context: number) {
+    return context === operationContext.current;
+  }
+
+  function clearActionable(message: string, keepBatchId?: string) {
     setPreview(null);
     setLoadedPlan(null);
     setLoadedChecksum('');
+    if (keepBatchId) setQueryBatchId(keepBatchId);
     setStatus(message);
   }
 
-  async function readBatch(batchId: string): Promise<MeipingImportBatch | null> {
-    const sequence = ++requestSequence.current;
+  async function readBatch(batchId: string, context: number): Promise<MeipingImportBatch | null> {
     try {
       const batch = await getMeipingImportBatch(token, storeId, batchId);
-      if (sequence !== requestSequence.current) return null;
-      const problem = validateLoadedBatch(batch, { storeId, sessionId, sourceChecksum });
+      if (!isCurrent(context)) return null;
+      const problem = validateBatchIdentity(batch, batchId, {
+        storeId,
+        sessionId,
+        sourceChecksum,
+      });
       if (problem) {
         clearActionable(problem);
         return null;
       }
       return batch;
     } catch (error) {
-      if (sequence !== requestSequence.current) return null;
+      if (!isCurrent(context)) return null;
       clearActionable(error instanceof Error ? error.message : '批次读取失败');
       return null;
     }
   }
 
   async function runPreview() {
+    const context = operationContext.current;
     setBusy(true);
     setStatus('正在生成导入预览…');
     try {
       const created = await previewMeipingImport(token, storeId, sessionId);
+      if (!isCurrent(context)) return;
       if (!created.batchId) {
         clearActionable('预览响应缺少批次，已拒绝。');
         return;
       }
-      const latest = await readBatch(created.batchId);
-      if (!latest) return;
+      const latest = await readBatch(created.batchId, context);
+      if (!latest || !isCurrent(context)) return;
       setPreview(batchToPreview(latest));
       setLoadedPlan(planSignature(latest.plan));
       setLoadedChecksum(latest.sourceChecksum);
+      setQueryBatchId('');
       setStatus('预览已保存。仅独立最终批准后才可能执行。');
     } catch (error) {
-      clearActionable(error instanceof Error ? error.message : '预览失败');
+      if (isCurrent(context)) clearActionable(error instanceof Error ? error.message : '预览失败');
     } finally {
-      setBusy(false);
+      if (isCurrent(context)) setBusy(false);
     }
   }
 
@@ -166,24 +202,29 @@ export function MeipingImportApprovalPanel({
       clearActionable('请输入有效的批次 UUID。');
       return;
     }
+    const context = operationContext.current;
     setBusy(true);
     setStatus('正在按批次 UUID 读取最新状态…');
-    const batch = await readBatch(batchId);
-    if (batch) {
+    const batch = await readBatch(batchId, context);
+    if (batch && isCurrent(context)) {
       setPreview(batchToPreview(batch));
       setLoadedPlan(planSignature(batch.plan));
       setLoadedChecksum(batch.sourceChecksum);
+      setQueryBatchId(batch.id);
       setStatus(`已载入批次 ${batch.id}（状态 ${batch.status}）。请核对后操作。`);
     }
-    setBusy(false);
+    if (isCurrent(context)) setBusy(false);
   }
 
-  async function refresh(expected: 'PREVIEW' | 'APPROVED') {
+  async function refresh(
+    expected: 'PREVIEW' | 'APPROVED',
+    context: number,
+  ): Promise<MeipingImportBatch | null> {
     if (!preview || !loadedPlan) return null;
-    const latest = await readBatch(preview.batchId);
-    if (!latest) return null;
+    const latest = await readBatch(preview.batchId, context);
+    if (!latest || !isCurrent(context)) return null;
     if (planChanged(loadedPlan, latest)) {
-      clearActionable('批次计划已变化，请重新载入并核对。');
+      clearActionable('批次计划已变化，请重新载入并核对。', latest.id);
       return null;
     }
     const stale = staleBatchProblem(latest, expected);
@@ -197,42 +238,78 @@ export function MeipingImportApprovalPanel({
 
   async function approve() {
     if (!canApprovePreview(preview, canApprove)) return;
+    const context = operationContext.current;
     setBusy(true);
     try {
-      const latest = await refresh('PREVIEW');
-      if (!latest) return;
+      const latest = await refresh('PREVIEW', context);
+      if (!latest || !isCurrent(context)) return;
+      inFlightWrite.current = latest.id;
       await approveMeipingImport(token, storeId, latest.id);
-      const persisted = await readBatch(latest.id);
-      if (persisted) setPreview(batchToPreview(persisted));
+      if (!isCurrent(context)) return;
+      const persisted = await readBatch(latest.id, context);
+      inFlightWrite.current = null;
+      if (!persisted || !isCurrent(context)) {
+        clearActionable(
+          `批准请求已发送，但回读失败；请按批次 ${latest.id} 查询确认，不要重复批准。`,
+          latest.id,
+        );
+        return;
+      }
+      setPreview(batchToPreview(persisted));
+      setQueryBatchId(persisted.id);
       setStatus('已记录独立最终导入批准；执行仍受角色权限与服务端开关限制。');
     } catch (error) {
-      clearActionable(error instanceof Error ? error.message : '批准失败');
+      if (isCurrent(context)) {
+        clearActionable(
+          (error instanceof Error ? error.message : '批准失败') +
+            `；结果可能不确定，请按批次 ${preview?.batchId ?? ''} 查询，不要重试。`,
+          preview?.batchId,
+        );
+      }
     } finally {
-      setBusy(false);
+      inFlightWrite.current = null;
+      if (isCurrent(context)) setBusy(false);
     }
   }
 
   async function execute() {
     if (!canExecutePreview(preview, canExecute)) return;
+    const context = operationContext.current;
     setBusy(true);
     try {
-      const latest = await refresh('APPROVED');
-      if (!latest) return;
+      const latest = await refresh('APPROVED', context);
+      if (!latest || !isCurrent(context)) return;
+      if (!latest.canExecute) {
+        setPreview(batchToPreview(latest));
+        setStatus('服务器执行开关已关闭，未发送执行请求。');
+        return;
+      }
+      inFlightWrite.current = latest.id;
       await executeMeipingImport(token, storeId, latest.id);
-      const persisted = await readBatch(latest.id);
-      if (persisted?.status === 'SUCCEEDED') {
+      if (!isCurrent(context)) return;
+      const persisted = await readBatch(latest.id, context);
+      inFlightWrite.current = null;
+      if (persisted?.status === 'SUCCEEDED' && isCurrent(context)) {
         setPreview(batchToPreview(persisted));
-        setStatus('导入执行完成，已读取服务器终态。');
-      } else {
-        clearActionable('执行结果不确定，请按批次 UUID 查询结果，不要自动重试。');
+        setQueryBatchId(persisted.id);
+        setStatus('导入执行完成，已读取服务器终态 SUCCEEDED。');
+      } else if (isCurrent(context)) {
+        clearActionable(
+          `执行结果不确定，请按批次 ${latest.id} 查询结果，不要自动重试。`,
+          latest.id,
+        );
       }
     } catch (error) {
-      clearActionable(
-        (error instanceof Error ? error.message : '执行失败') +
-          '；结果可能不确定，请先查询批次，不要重试。',
-      );
+      if (isCurrent(context)) {
+        clearActionable(
+          (error instanceof Error ? error.message : '执行失败') +
+            `；结果可能不确定，请先按批次 ${preview?.batchId ?? ''} 查询，不要重试。`,
+          preview?.batchId,
+        );
+      }
     } finally {
-      setBusy(false);
+      inFlightWrite.current = null;
+      if (isCurrent(context)) setBusy(false);
     }
   }
 
@@ -288,6 +365,11 @@ export function MeipingImportApprovalPanel({
       {loadedChecksum && (
         <p className="meiping-status">
           源文件校验和：<code>{loadedChecksum}</code>
+        </p>
+      )}
+      {queryBatchId && (
+        <p className="meiping-status">
+          待查询批次：<code>{queryBatchId}</code>
         </p>
       )}
       {preview?.plan.counts && (
