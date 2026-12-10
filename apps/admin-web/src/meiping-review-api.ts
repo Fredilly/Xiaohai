@@ -379,6 +379,30 @@ export type MeipingImportPreview = {
   canExecute: boolean;
 };
 
+export type MeipingImportBatch = {
+  id: string;
+  reviewSessionId: string;
+  storeId: string;
+  sourceChecksum: string;
+  status: 'PREVIEW' | 'APPROVED' | 'EXECUTING' | 'SUCCEEDED' | 'FAILED';
+  plan: MeipingImportPlan;
+  result: Record<string, unknown> | null;
+  approvedByStaffAccountId: string | null;
+  canExecute: boolean;
+};
+
+export async function getMeipingImportBatch(
+  token: string,
+  storeId: string,
+  batchId: string,
+): Promise<MeipingImportBatch> {
+  const response = await fetch(
+    importRoot() + '/import-batches/' + encodeURIComponent(batchId) + query(storeId),
+    { headers: headers(token) },
+  );
+  return parseImportResponse<MeipingImportBatch>(response);
+}
+
 export async function saveMeipingReviewDecision(
   token: string,
   storeId: string,
