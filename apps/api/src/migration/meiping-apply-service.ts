@@ -16,6 +16,10 @@ import {
   type createDatabase,
 } from '@xiaohai/db';
 import type { MeipingPreflightReport } from './meiping-preflight.js';
+import {
+  checkMeipingProductionBounds,
+  type MeipingProductionBounds,
+} from './meiping-execution-authority.js';
 
 type Database = ReturnType<typeof createDatabase>['db'];
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -97,6 +101,7 @@ export class MeipingApplyService {
   constructor(
     private readonly db: Database,
     private readonly executionEnabled = false,
+    private readonly productionBounds: MeipingProductionBounds | null = null,
   ) {}
 
   async preview(sessionId: string, storeId: string, audit: MeipingApplyAuditContext) {
@@ -263,6 +268,16 @@ export class MeipingApplyService {
         );
         if (session.sourceChecksum !== batch.sourceChecksum)
           throw new MeipingApplyError('INVALID_SOURCE');
+        if (this.productionBounds) {
+          const bound = checkMeipingProductionBounds(
+            this.productionBounds,
+            storeId,
+            session.sourceChecksum,
+          );
+          if (bound === 'STORE_SCOPE_FORBIDDEN')
+            throw new MeipingApplyError('STORE_SCOPE_FORBIDDEN');
+          if (bound === 'INVALID_SOURCE') throw new MeipingApplyError('INVALID_SOURCE');
+        }
         const plan = await this.inspectPlan(
           this.buildPlan(session, report, decisions, corrections, reviews),
           tx,
@@ -309,7 +324,16 @@ export class MeipingApplyService {
           resourceType: 'MEIPING_IMPORT_BATCH',
           resourceId: batchId,
           requestId: audit.requestId,
-          metadata: { writtenRows: result.writtenRows, countedQuantity: result.countedQuantity },
+          metadata: {
+            writtenRows: result.writtenRows,
+            countedQuantity: result.countedQuantity,
+            ...(this.productionBounds
+              ? {
+                  approvalId: this.productionBounds.approvalId,
+                  boundedStoreId: storeId,
+                }
+              : {}),
+          },
         });
         return { batchId, status: 'SUCCEEDED' as const, result };
       });

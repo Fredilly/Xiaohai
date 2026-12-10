@@ -33,6 +33,8 @@ export function createOwnedIntegrationDatabase(env: NodeJS.ProcessEnv) {
   let created = false;
   return {
     database,
+    url: target.href,
+    databaseName: name,
     async start() {
       await admin.pool.query(`CREATE DATABASE "${name}"`);
       created = true;
