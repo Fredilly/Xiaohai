@@ -3,7 +3,9 @@ type WeChatEnvironmentVersion = 'develop' | 'trial' | 'release';
 
 const deploymentEnvironmentByWeChatVersion = {
   develop: 'dev',
-  trial: 'staging',
+  // A trial build is the controlled production-acceptance build: it must use
+  // the production API and the same disabled transaction/AI switches as release.
+  trial: 'production',
   release: 'production',
 } as const satisfies Record<WeChatEnvironmentVersion, DeploymentEnvironment>;
 
@@ -21,10 +23,12 @@ export function getApiBaseUrl(): string {
 }
 
 // Keep the public release read-only while separately authorized UAT runs in preview.
+// Only the development build is a preview; a trial build is release-equivalent
+// so it cannot enable transaction or AI UI against production.
 function isPreviewEnvironment(): boolean {
   try {
     const version = wx.getAccountInfoSync().miniProgram.envVersion;
-    return version === 'develop' || version === 'trial';
+    return version === 'develop';
   } catch {
     return false;
   }
