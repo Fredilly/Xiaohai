@@ -86,8 +86,12 @@ export function registerMeipingReviewRoutes(
 ) {
   const authorize = async (request: FastifyRequest, storeId: string) => {
     const actor = await options.staffAuthorization.authenticate(request.headers.authorization);
-    options.staffAuthorization.requirePermission(actor, inventoryPermissions.receive);
-    options.staffAuthorization.requirePermission(actor, inventoryPermissions.stocktake);
+    const legacyEditor =
+      options.staffAuthorization.hasPermission(actor, inventoryPermissions.receive) &&
+      options.staffAuthorization.hasPermission(actor, inventoryPermissions.stocktake);
+    if (!legacyEditor) {
+      options.staffAuthorization.requirePermission(actor, 'meiping.import.preview');
+    }
     await options.stores.getStaffStore(storeId, actor);
     await options.inventory.requireStoreAccess(actor, storeId);
     return { actorStaffAccountId: actor.staffAccountId, requestId: request.id };
@@ -96,13 +100,14 @@ export function registerMeipingReviewRoutes(
   const authorizeReviewRead = async (request: FastifyRequest, storeId: string) => {
     const actor = await options.staffAuthorization.authenticate(request.headers.authorization);
     const canEditReview =
-      options.staffAuthorization.hasPermission(actor, inventoryPermissions.receive) &&
-      options.staffAuthorization.hasPermission(actor, inventoryPermissions.stocktake);
-    const canReviewCorrection = options.staffAuthorization.hasPermission(
-      actor,
-      'meiping.correction.review',
-    );
-    if (!canEditReview && !canReviewCorrection) {
+      (options.staffAuthorization.hasPermission(actor, inventoryPermissions.receive) &&
+        options.staffAuthorization.hasPermission(actor, inventoryPermissions.stocktake)) ||
+      options.staffAuthorization.hasPermission(actor, 'meiping.import.preview');
+    const canReviewCorrection =
+      options.staffAuthorization.hasPermission(actor, 'meiping.correction.review') ||
+      options.staffAuthorization.hasPermission(actor, 'meiping.import.approve');
+    const canExecute = options.staffAuthorization.hasPermission(actor, 'meiping.import.execute');
+    if (!canEditReview && !canReviewCorrection && !canExecute) {
       throw new ConsumerAuthError('STAFF_FORBIDDEN', 403);
     }
     await options.stores.getStaffStore(storeId, actor);
@@ -112,7 +117,9 @@ export function registerMeipingReviewRoutes(
 
   const authorizeIndependentReviewer = async (request: FastifyRequest, storeId: string) => {
     const actor = await options.staffAuthorization.authenticate(request.headers.authorization);
-    options.staffAuthorization.requirePermission(actor, 'meiping.correction.review');
+    if (!options.staffAuthorization.hasPermission(actor, 'meiping.import.approve')) {
+      options.staffAuthorization.requirePermission(actor, 'meiping.correction.review');
+    }
     await options.stores.getStaffStore(storeId, actor);
     await options.inventory.requireStoreAccess(actor, storeId);
     return { actorStaffAccountId: actor.staffAccountId, requestId: request.id };

@@ -49,7 +49,12 @@ export function registerMeipingXlsRoutes(
         const context = await options.staffAuthorization.authenticate(
           request.headers.authorization,
         );
-        options.staffAuthorization.requirePermission(context, inventoryPermissions.receive);
+        if (
+          !options.staffAuthorization.hasPermission(context, inventoryPermissions.receive) &&
+          !options.staffAuthorization.hasPermission(context, 'meiping.import.preview')
+        ) {
+          options.staffAuthorization.requirePermission(context, inventoryPermissions.receive);
+        }
         const store = await options.stores.getStaffStore(query.data.storeId, context);
         // This is deliberately an authorization/read boundary. It does not stage or write data.
         await options.inventory.requireStoreAccess(context, query.data.storeId);

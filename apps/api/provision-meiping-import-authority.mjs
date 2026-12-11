@@ -5,7 +5,7 @@
  * Two-person model:
  *   - named import operator: inventory.receive + inventory.stocktake +
  *     meiping.import.preview + meiping.import.execute
- *   - distinct named approver: meiping.correction.review + meiping.import.approve
+ *   - distinct named approver: meiping.import.approve (also accepted by independent review)
  * Both accounts must already exist, be enabled, hold stores.read and have
  * exactly the same approved STORE scope. This program never grants stores.read.
  *
@@ -25,7 +25,6 @@
  *     -e MEIPING_GRANT_APPROVER_LOGIN=<approver-login> \
  *     -e MEIPING_GRANT_EXPECTED_DATABASE=<db> \
  *     -e MEIPING_GRANT_EXPECTED_SYSTEM_IDENTIFIER=<id> \
- *     -v /secure/provision-meiping-import-authority.mjs:/app/apps/api/provision-meiping-import-authority.mjs:ro \
  *     --entrypoint node <API_IMAGE>@<DIGEST> \
  *     /app/apps/api/provision-meiping-import-authority.mjs
  *
@@ -43,11 +42,6 @@ function refuse(message) {
   process.exit(1);
 }
 
-const IMPORT_PERMISSIONS = [
-  { key: 'meiping.import.preview', displayName: 'Preview Meiping import batches' },
-  { key: 'meiping.import.approve', displayName: 'Approve Meiping import batches' },
-  { key: 'meiping.import.execute', displayName: 'Execute Meiping import batches' },
-];
 const REQUIRED_EXISTING_PERMISSION_KEYS = [
   'stores.read',
   'inventory.receive',
@@ -155,6 +149,10 @@ async function main() {
 
     const summary = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('xiaohai.staff-rbac-admin'))`);
+      // The lock may have waited: re-check the Owner deadline before granting.
+      if (mode === 'GRANT' && Math.floor(Date.now() / 1000) > expiresEpoch) {
+        throw new GrantError('approval expired while waiting for the RBAC lock');
+      }
 
       const [operator] = await tx
         .select({
@@ -374,7 +372,8 @@ async function main() {
       if (existingRoles.length)
         throw new GrantError('authority roles already exist; nothing changed');
 
-      await tx.insert(permissions).values(IMPORT_PERMISSIONS).onConflictDoNothing();
+      // Read-only catalog check: production permissions must already exist in
+      // the migrated schema; never create authority keys from this program.
       const permissionRows = await tx
         .select({ id: permissions.id, key: permissions.key })
         .from(permissions)

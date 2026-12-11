@@ -12,12 +12,19 @@ already hold `stores.read` through the normal staff-management path.
 
 | Identity | Temporary role permissions |
 | --- | --- |
-| Import operator | `inventory.receive`, `inventory.stocktake`, `meiping.import.preview`, `meiping.import.execute` |
-| Independent approver | `meiping.correction.review`, `meiping.import.approve` |
+| Import operator | `meiping.import.preview`, `meiping.import.execute` |
+| Independent approver | `meiping.import.approve` |
 
 The accounts and UUIDs must be distinct. Neither role contains `staff.manage`,
 `GLOBAL`, wildcard permissions, another store scope, or an import permission
 belonging to the other identity.
+
+The temporary import identities must **not** receive the general inventory
+write permissions `inventory.receive` or `inventory.stocktake`. Ordinary store
+staff keep those permissions for their normal work; the Meiping routes accept
+the dedicated import permissions for import identities, so there is no reason
+to grant general stock-write authority to an importer. `stores.read` is the only
+base permission the import accounts need.
 
 ## Owner approval evidence
 
@@ -69,8 +76,22 @@ contents, removes only those two role assignments/roles, preserves unrelated
 roles and audit records, writes retirement audits and increments both session
 versions again.
 
-If RETIRE fails, stop the import workflow, keep all execution gates closed,
-preserve the protected evidence and disable only the two approved target
-accounts through the normal authorized staff-administration path. Never delete
-audit rows, edit roles with SQL, expand scopes, reuse the approval, or create a
-replacement privileged account.
+If RETIRE fails, stop the import workflow, keep all execution gates closed
+(`MEIPING_IMPORT_EXECUTION_ENABLED=false` and restart the API if necessary),
+preserve the protected evidence and retry RETIRE from the same immutable image.
+Do **not** assume the GLOBAL owner can disable the target through the normal
+staff-administration path: the delegation ceiling blocks managing an account
+that holds permissions the owner does not hold. Escalate to Fred if RETIRE
+cannot complete; never delete audit rows, edit roles with SQL, expand scopes,
+reuse the approval, or create a replacement privileged account.
+
+## Temporary privilege window
+
+The authority exists from a successful `GRANT` until `RETIRE` completes. The
+approval expiry is **not** an automatic role revocation: nothing removes the
+roles at expiry. The operator must run RETIRE after the business operation (or
+after any failure), and the execution switch stays off by default. Do not
+report automatic revocation.
+
+`GRANT` rechecks the Owner deadline after acquiring the RBAC lock, so a lock
+wait cannot consume an expired approval.

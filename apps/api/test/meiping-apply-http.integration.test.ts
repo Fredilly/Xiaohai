@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
 import { afterAll, describe, expect, it } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import {
   auditLogs,
   createDatabase,
@@ -28,6 +28,8 @@ import { StaffAuthService } from '../src/auth/staff-auth-service.js';
 import { DrizzleStaffAccountRepository } from '../src/auth/staff-repository.js';
 import { StaffSessionService } from '../src/auth/staff-session.js';
 import { registerMeipingApplyRoutes } from '../src/migration/meiping-apply-routes.js';
+import { registerInventoryOperationsRoutes } from '../src/inventory/inventory-operations-routes.js';
+import { InventoryOperationsService } from '../src/inventory/inventory-operations-service.js';
 import { MeipingApplyService } from '../src/migration/meiping-apply-service.js';
 import { StoreNetworkService } from '../src/stores/store-service.js';
 import type { MeipingPreflightReport } from '../src/migration/meiping-preflight.js';
@@ -274,6 +276,10 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
       staffAuthorization: authorization,
       stores: new StoreNetworkService(database!.db),
     });
+    registerInventoryOperationsRoutes(app, {
+      operations: new InventoryOperationsService(database!.db),
+      staffAuthorization: authorization,
+    });
     const login = async (loginIdentifier: string) => {
       const response = await app.inject({
         method: 'POST',
@@ -286,6 +292,26 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
     const tokenA = await login(accounts[0].loginIdentifier);
     const tokenB = await login(accounts[1].loginIdentifier);
     const tokenReviewer = await login(accounts[2].loginIdentifier);
+
+    // The temporary import identities hold only Meiping permissions, never
+    // general inventory writes. A real stock-writing endpoint must reject them
+    // and leave inventory and the ledger unchanged.
+    const inventoryState = async () =>
+      (
+        await database!.db.execute(sql`
+          select
+            (select count(*)::int from inventory_transactions) as transactions,
+            (select coalesce(sum(on_hand), 0)::int from store_inventory) as on_hand
+        `)
+      ).rows;
+    const inventoryBefore = await inventoryState();
+    const unauthorizedReceiptPost = await app.inject({
+      method: 'POST',
+      url: `/api/v1/staff/inventory/goods-receipts/${randomUUID()}/post`,
+      headers: { authorization: `Bearer ${tokenB}` },
+    });
+    expect(unauthorizedReceiptPost.statusCode).toBe(403);
+    expect(await inventoryState()).toEqual(inventoryBefore);
     const queryA = `?storeId=${storeAId}`;
     const queryB = `?storeId=${storeBId}`;
     const preview = await app.inject({
