@@ -164,20 +164,24 @@ export function MeipingImportApprovalPanel({
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const operationContext = useRef(0);
-  const inFlightWrite = useRef<string | null>(null);
+  const inFlightWrite = useRef<{ context: number; batchId: string } | null>(null);
 
   useEffect(() => {
     operationContext.current += 1;
-    const pending = inFlightWrite.current;
+    const pending = inFlightWrite.current?.batchId ?? null;
     setPreview(null);
     setLoadedPlan(null);
     setLoadedChecksum('');
     setBatchIdInput('');
     setQueryBatchId(pending ?? '');
+    setBusy(false);
     setStatus(
       pending ? `上一会话的写请求已发送，结果未知；请按批次 ${pending} 查询，不要重复操作。` : '',
     );
-  }, [token, storeId, sessionId, sourceChecksum]);
+    return () => {
+      operationContext.current += 1;
+    };
+  }, [token, storeId, sessionId, sourceChecksum, canPreview, canApprove, canExecute]);
 
   function isCurrent(context: number) {
     return context === operationContext.current;
@@ -201,7 +205,7 @@ export function MeipingImportApprovalPanel({
         sourceChecksum,
       });
       if (problem) {
-        clearActionable(problem);
+        clearActionable(problem, batchId);
         return null;
       }
       return batch;
@@ -270,6 +274,7 @@ export function MeipingImportApprovalPanel({
       expectedStatus: expected,
       isCurrent: () => isCurrent(context),
     });
+    if (!isCurrent(context)) return null;
     if (result.kind === 'STALE') return null;
     if (result.kind === 'BLOCKED') {
       if (result.batch && !result.message.includes('计划已变化')) {
@@ -290,21 +295,21 @@ export function MeipingImportApprovalPanel({
     try {
       const latest = await refresh('PREVIEW', context);
       if (!latest || !isCurrent(context)) return;
-      inFlightWrite.current = latest.id;
+      inFlightWrite.current = { context, batchId: latest.id };
       await approveMeipingImport(token, storeId, latest.id);
       if (!isCurrent(context)) return;
       const persisted = await readBatch(latest.id, context);
-      inFlightWrite.current = null;
-      if (!persisted || !isCurrent(context)) {
+      if (!isCurrent(context)) return;
+      if (!persisted || persisted.status !== 'APPROVED' || !persisted.approvedByStaffAccountId) {
         clearActionable(
-          `批准请求已发送，但回读失败；请按批次 ${latest.id} 查询确认，不要重复批准。`,
+          `批准结果待确认（未取得服务器批准记录）；请按批次 ${latest.id} 查询，不要重复批准。`,
           latest.id,
         );
         return;
       }
       setPreview(batchToPreview(persisted));
       setQueryBatchId(persisted.id);
-      setStatus('已记录独立最终导入批准；执行仍受角色权限与服务端开关限制。');
+      setStatus('已确认服务器批准记录；执行仍受角色权限与服务端开关限制。');
     } catch (error) {
       if (isCurrent(context)) {
         clearActionable(
@@ -314,7 +319,7 @@ export function MeipingImportApprovalPanel({
         );
       }
     } finally {
-      inFlightWrite.current = null;
+      if (inFlightWrite.current?.context === context) inFlightWrite.current = null;
       if (isCurrent(context)) setBusy(false);
     }
   }
@@ -331,11 +336,11 @@ export function MeipingImportApprovalPanel({
         setStatus('服务器执行开关已关闭，未发送执行请求。');
         return;
       }
-      inFlightWrite.current = latest.id;
+      inFlightWrite.current = { context, batchId: latest.id };
       await executeMeipingImport(token, storeId, latest.id);
       if (!isCurrent(context)) return;
       const persisted = await readBatch(latest.id, context);
-      inFlightWrite.current = null;
+      if (inFlightWrite.current?.context === context) inFlightWrite.current = null;
       if (persisted?.status === 'SUCCEEDED' && isCurrent(context)) {
         setPreview(batchToPreview(persisted));
         setQueryBatchId(persisted.id);
@@ -355,7 +360,7 @@ export function MeipingImportApprovalPanel({
         );
       }
     } finally {
-      inFlightWrite.current = null;
+      if (inFlightWrite.current?.context === context) inFlightWrite.current = null;
       if (isCurrent(context)) setBusy(false);
     }
   }
@@ -376,7 +381,16 @@ export function MeipingImportApprovalPanel({
               value={batchIdInput}
               disabled={busy}
               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              onChange={(event) => setBatchIdInput(event.target.value)}
+              onChange={(event) => {
+                const value = event.target.value;
+                setBatchIdInput(value);
+                if (preview && value.trim() !== preview.batchId) {
+                  setPreview(null);
+                  setLoadedPlan(null);
+                  setLoadedChecksum('');
+                  setStatus('批次 UUID 已更改，请重新载入核对。');
+                }
+              }}
             />
           </label>
           <button className="secondary" disabled={busy} onClick={() => void loadExistingBatch()}>
