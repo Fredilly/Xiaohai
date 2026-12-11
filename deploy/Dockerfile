@@ -33,7 +33,21 @@ COPY --from=builder /workspace/packages/domain/dist /app/packages/domain/dist
 COPY --from=builder /workspace/packages/validation/dist /app/packages/validation/dist
 COPY --from=builder /workspace/packages/db/migrations /app/packages/db/dist/migrations
 COPY --from=builder /workspace/apps/${SERVICE}/dist /app/apps/${SERVICE}/dist
-RUN test -f /app/packages/db/dist/src/index.js && test -f /app/packages/db/dist/migrations/meta/_journal.json
+# Reviewed one-shot provisioning programs are API-only. They are copied to a
+# neutral path, installed only for SERVICE=api, then removed so the Worker image
+# never contains them.
+COPY --from=builder /workspace/apps/api/provision-cms-home-permission.mjs /tmp/provision-cms-home-permission.mjs
+COPY --from=builder /workspace/apps/api/provision-meiping-import-authority.mjs /tmp/provision-meiping-import-authority.mjs
+RUN if [ "$SERVICE" = api ]; then install -m 600 /tmp/provision-cms-home-permission.mjs /tmp/provision-meiping-import-authority.mjs /app/apps/api/; fi \
+ && rm -f /tmp/provision-cms-home-permission.mjs /tmp/provision-meiping-import-authority.mjs
+RUN test -f /app/packages/db/dist/src/index.js && test -f /app/packages/db/dist/migrations/meta/_journal.json \
+ && if [ "$SERVICE" = api ]; then \
+      test -f /app/apps/api/provision-cms-home-permission.mjs \
+      && test -f /app/apps/api/provision-meiping-import-authority.mjs; \
+    else \
+      test ! -e /app/apps/api/provision-cms-home-permission.mjs \
+      && test ! -e /app/apps/api/provision-meiping-import-authority.mjs; \
+    fi
 
 # Stage 3: only production module graph, compiled files and migration journal.
 FROM node:22-bookworm-slim AS runtime
