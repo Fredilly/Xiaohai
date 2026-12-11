@@ -735,6 +735,7 @@ export function MeipingReviewManager({
           token={token}
           storeId={storeId}
           sessionId={session.id}
+          sourceChecksum={session.sourceChecksum}
           canPreview={canImportPreview}
           canApprove={canImportApprove}
           canExecute={canImportExecute}
