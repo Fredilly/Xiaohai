@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const ids = {
   staff: '11111111-1111-4111-8111-111111111111',
+  staffB: '99999999-9999-4999-8999-999999999999',
   east: '22222222-2222-4222-8222-222222222222',
   south: '33333333-3333-4333-8333-333333333333',
   region: '44444444-4444-4444-8444-444444444444',
@@ -67,13 +68,21 @@ async function setup(
   page: Page,
   permissions: string[],
   options: {
+    staffId?: string;
+    token?: string;
+    sharedBatch?: { value: Record<string, unknown> };
+    executeCalls?: { count: number };
     onBatchGet?: (count: number) => Promise<Record<string, unknown>>;
     onExecute?: () => Promise<Record<string, unknown>>;
     onApprove?: () => Promise<void>;
   } = {},
 ) {
   let batchGets = 0;
-  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'e2e-session'));
+  const staffId = options.staffId ?? ids.staff;
+  const token = options.token ?? 'e2e-session';
+  await page.addInitScript((sessionToken) => {
+    sessionStorage.setItem('staff_session_token', sessionToken);
+  }, token);
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -82,7 +91,7 @@ async function setup(
     if (path === '/api/v1/staff/me') {
       return route.fulfill({
         json: {
-          staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
+          staff: { id: staffId, loginIdentifier: `${staffId.slice(0, 8)}@example.com` },
           permissions,
           dataScopes: [{ type: 'STORE', id: ids.east }],
         },
@@ -122,17 +131,34 @@ async function setup(
     ) {
       return route.fulfill({ json: pageData(storeId) });
     }
-    if (path === `/api/v1/staff/migrations/meiping/import-batches/${ids.batch}` && method === 'GET') {
+    if (
+      path === `/api/v1/staff/migrations/meiping/import-batches/${ids.batch}` &&
+      method === 'GET'
+    ) {
       batchGets += 1;
-      const body = options.onBatchGet ? await options.onBatchGet(batchGets) : batch();
+      const body = options.onBatchGet
+        ? await options.onBatchGet(batchGets)
+        : (options.sharedBatch?.value ?? batch());
       return route.fulfill({ json: body });
     }
     if (path.endsWith('/approve') && method === 'POST') {
       if (options.onApprove) await options.onApprove();
+      if (options.sharedBatch) {
+        options.sharedBatch.value = {
+          ...options.sharedBatch.value,
+          status: 'APPROVED',
+          canExecute: true,
+          approvedByStaffAccountId: staffId,
+        };
+      }
       return route.fulfill({ json: { batchId: ids.batch, status: 'APPROVED', approved: true } });
     }
     if (path.endsWith('/execute') && method === 'POST') {
+      if (options.executeCalls) options.executeCalls.count += 1;
       if (options.onExecute) await options.onExecute();
+      if (options.sharedBatch) {
+        options.sharedBatch.value = { ...options.sharedBatch.value, status: 'SUCCEEDED' };
+      }
       return route.fulfill({ json: { batchId: ids.batch, status: 'SUCCEEDED', result: {} } });
     }
     return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } });
@@ -182,38 +208,81 @@ test('a stale batch response after switching store does not pollute the new page
 });
 
 test('execute is not offered when the server execution switch is off', async ({ page }) => {
-  await setup(
-    page,
-    ['stores.read', 'meiping.correction.review', 'meiping.import.execute'],
-    { onBatchGet: async () => batch({ status: 'APPROVED', canExecute: false }) },
-  );
+  await setup(page, ['stores.read', 'meiping.correction.review', 'meiping.import.execute'], {
+    onBatchGet: async () => batch({ status: 'APPROVED', canExecute: false }),
+  });
   await loadBatch(page);
   await expect(page.getByText(/批次状态/)).toBeVisible();
   await expect(page.getByRole('button', { name: '执行隔离导入' })).toHaveCount(0);
 });
 
 test('execute success reads back the SUCCEEDED terminal state', async ({ page }) => {
-  await setup(
-    page,
-    ['stores.read', 'meiping.correction.review', 'meiping.import.execute'],
-    {
-      onBatchGet: async (count) =>
-        count <= 2
-          ? batch({ status: 'APPROVED', canExecute: true })
-          : batch({ status: 'SUCCEEDED', canExecute: true }),
-    },
-  );
+  await setup(page, ['stores.read', 'meiping.correction.review', 'meiping.import.execute'], {
+    onBatchGet: async (count) =>
+      count <= 2
+        ? batch({ status: 'APPROVED', canExecute: true })
+        : batch({ status: 'SUCCEEDED', canExecute: true }),
+  });
   await loadBatch(page);
   await page.getByRole('button', { name: '执行隔离导入' }).click();
   await expect(page.getByText(/终态 SUCCEEDED/)).toBeVisible();
 });
 
-test('two independent identities load the same batch', async ({ browser }) => {
+test('two independent identities approve and execute the same batch', async ({ browser }) => {
+  const sharedBatch = {
+    value: batch({ status: 'PREVIEW', canExecute: false }) as Record<string, unknown>,
+  };
+  const executeCalls = { count: 0 };
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
-  const pages = await Promise.all(contexts.map((context) => context.newPage()));
-  await setup(pages[0]!, ['stores.read', 'meiping.correction.review', 'meiping.import.approve']);
-  await setup(pages[1]!, ['stores.read', 'meiping.correction.review', 'meiping.import.execute']);
-  await Promise.all(pages.map((page) => loadBatch(page)));
-  for (const page of pages) await expect(page.getByText(/已载入批次/)).toBeVisible();
+  const [approverPage, executorPage] = await Promise.all(
+    contexts.map((context) => context.newPage()),
+  );
+  await setup(
+    approverPage!,
+    ['stores.read', 'meiping.correction.review', 'meiping.import.approve'],
+    {
+      staffId: ids.staff,
+      token: 'approver-token',
+      sharedBatch,
+    },
+  );
+  await setup(
+    executorPage!,
+    ['stores.read', 'meiping.correction.review', 'meiping.import.execute'],
+    {
+      staffId: ids.staffB,
+      token: 'executor-token',
+      sharedBatch,
+      executeCalls,
+    },
+  );
+
+  await loadBatch(approverPage!);
+  await expect(approverPage!.getByRole('button', { name: '执行隔离导入' })).toHaveCount(0);
+  await approverPage!.getByRole('button', { name: '记录独立最终批准' }).click();
+  await expect(approverPage!.getByText(/已确认服务器批准记录/)).toBeVisible();
+
+  await loadBatch(executorPage!);
+  await expect(executorPage!.getByRole('button', { name: '记录独立最终批准' })).toHaveCount(0);
+  await executorPage!.getByRole('button', { name: '执行隔离导入' }).click();
+  await expect(executorPage!.getByText(/终态 SUCCEEDED/)).toBeVisible();
+  expect(executeCalls.count).toBe(1);
   await Promise.all(contexts.map((context) => context.close()));
+});
+
+test('does not send execute when the server switch turns off after load', async ({ page }) => {
+  const sharedBatch = {
+    value: batch({ status: 'APPROVED', canExecute: true }) as Record<string, unknown>,
+  };
+  const executeCalls = { count: 0 };
+  await setup(page, ['stores.read', 'meiping.correction.review', 'meiping.import.execute'], {
+    sharedBatch,
+    executeCalls,
+  });
+  await loadBatch(page);
+  await expect(page.getByRole('button', { name: '执行隔离导入' })).toBeVisible();
+  sharedBatch.value = { ...sharedBatch.value, canExecute: false };
+  await page.getByRole('button', { name: '执行隔离导入' }).click();
+  await expect(page.getByText(/服务器执行开关已关闭/)).toBeVisible();
+  expect(executeCalls.count).toBe(0);
 });

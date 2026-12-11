@@ -90,7 +90,7 @@ export async function refreshBatchForWrite(input: {
   }
   if (!input.isCurrent()) return { kind: 'STALE' };
   const identity = validateBatchIdentity(latest, input.requestedBatchId, input.expected);
-  if (identity) return { kind: 'BLOCKED', message: identity, batchId: latest.id };
+  if (identity) return { kind: 'BLOCKED', message: identity, batchId: input.requestedBatchId };
   if (planChanged(input.loadedPlan, latest)) {
     return {
       kind: 'BLOCKED',
