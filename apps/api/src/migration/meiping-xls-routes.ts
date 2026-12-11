@@ -49,10 +49,7 @@ export function registerMeipingXlsRoutes(
         const context = await options.staffAuthorization.authenticate(
           request.headers.authorization,
         );
-        if (
-          !options.staffAuthorization.hasPermission(context, inventoryPermissions.receive) &&
-          !options.staffAuthorization.hasPermission(context, 'meiping.import.preview')
-        ) {
+        if (!options.staffAuthorization.hasPermission(context, 'meiping.import.preview')) {
           options.staffAuthorization.requirePermission(context, inventoryPermissions.receive);
         }
         const store = await options.stores.getStaffStore(query.data.storeId, context);
