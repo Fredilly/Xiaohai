@@ -3,11 +3,11 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
-import { afterAll, describe, expect, it } from 'vitest';
+import { createOwnedIntegrationDatabase } from './owned-integration-database.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
 import {
   auditLogs,
-  createDatabase,
   meipingImportBatches,
   meipingImportResults,
   meipingReviewDecisions,
@@ -37,13 +37,17 @@ import { MeipingApplyService } from '../src/migration/meiping-apply-service.js';
 import { StoreNetworkService } from '../src/stores/store-service.js';
 import type { MeipingPreflightReport } from '../src/migration/meiping-preflight.js';
 
-const database = assertMeipingApplyDisposableDatabase(process.env)
-  ? createDatabase(process.env)
-  : null;
+const enabled = assertMeipingApplyDisposableDatabase(process.env);
+const owned = enabled ? createOwnedIntegrationDatabase(process.env) : null;
+const database = owned?.database ?? null;
 const suite = database ? describe : describe.skip;
 const sessionSecret = 'meiping-http-integration-secret-at-least-32-bytes';
 
 suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
+  beforeAll(async () => {
+    await owned!.start();
+  }, 60_000);
+
   const created = {
     region: '',
     stores: [] as string[],
@@ -90,7 +94,7 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
     if (created.stores.length)
       await database.db.delete(stores).where(inArray(stores.id, created.stores));
     if (created.region) await database.db.delete(regions).where(eq(regions.id, created.region));
-    await database.pool.end();
+    await owned?.stop();
   });
 
   it('authenticates real Staff sessions and rejects cross-store read/approve/execute', async () => {
@@ -141,7 +145,13 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
     created.stores = createdStores.map((store) => store.id);
     const storeAId: string = firstStore.id;
     const storeBId: string = secondStore.id;
-    const basePermissionKeys = ['stores.read', 'staff.manage'];
+    const basePermissionKeys = [
+      'stores.read',
+      'staff.manage',
+      'meiping.import.preview',
+      'meiping.import.approve',
+      'meiping.import.execute',
+    ];
     for (const key of basePermissionKeys) {
       const [existing] = await database!.db
         .select({ id: permissions.id })
@@ -221,6 +231,8 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
         encoding: 'utf8',
         env: {
           ...process.env,
+          DATABASE_URL: owned!.url,
+          TEST_DATABASE_URL: owned!.url,
           MEIPING_GRANT_MODE: 'GRANT',
           MEIPING_GRANT_OPERATOR: 'http.test',
           MEIPING_GRANT_OPERATOR_ACCOUNT_ID: operatorId,
@@ -232,7 +244,7 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
           MEIPING_GRANT_IMPORT_OPERATOR_LOGIN: accounts[0]!.loginIdentifier,
           MEIPING_GRANT_APPROVER_ACCOUNT_ID: reviewerId,
           MEIPING_GRANT_APPROVER_LOGIN: accounts[2]!.loginIdentifier,
-          MEIPING_GRANT_EXPECTED_DATABASE: new URL(process.env.DATABASE_URL!).pathname.slice(1),
+          MEIPING_GRANT_EXPECTED_DATABASE: owned!.databaseName,
           MEIPING_GRANT_EXPECTED_SYSTEM_IDENTIFIER: systemRows[0]?.sysid ?? '',
         },
       },

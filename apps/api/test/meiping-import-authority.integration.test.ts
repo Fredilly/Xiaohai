@@ -97,6 +97,8 @@ suite('Meiping import authority provisioning', () => {
         { key: 'inventory.stocktake', displayName: 'Stocktake inventory' },
         { key: 'meiping.correction.review', displayName: 'Review corrections' },
         { key: 'meiping.import.preview', displayName: 'Preview import' },
+        { key: 'meiping.import.approve', displayName: 'Approve import' },
+        { key: 'meiping.import.execute', displayName: 'Execute import' },
       ])
       .onConflictDoNothing();
     const permissionRows = await db
