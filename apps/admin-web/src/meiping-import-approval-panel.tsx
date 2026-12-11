@@ -63,6 +63,47 @@ export function planChanged(loadedSignature: string, latest: MeipingImportBatch)
   return loadedSignature !== planSignature(latest.plan);
 }
 
+export type RefreshResult =
+  | { kind: 'OK'; batch: MeipingImportBatch }
+  | { kind: 'STALE' }
+  | { kind: 'BLOCKED'; message: string; batchId: string; batch?: MeipingImportBatch };
+
+/** Re-read and re-validate before a write. Never returns a batch across a context switch. */
+export async function refreshBatchForWrite(input: {
+  getBatch: (batchId: string) => Promise<MeipingImportBatch>;
+  requestedBatchId: string;
+  expected: Context;
+  loadedPlan: string;
+  expectedStatus: 'PREVIEW' | 'APPROVED';
+  isCurrent: () => boolean;
+}): Promise<RefreshResult> {
+  let latest: MeipingImportBatch;
+  try {
+    latest = await input.getBatch(input.requestedBatchId);
+  } catch (error) {
+    if (!input.isCurrent()) return { kind: 'STALE' };
+    return {
+      kind: 'BLOCKED',
+      message: error instanceof Error ? error.message : '批次读取失败',
+      batchId: input.requestedBatchId,
+    };
+  }
+  if (!input.isCurrent()) return { kind: 'STALE' };
+  const identity = validateBatchIdentity(latest, input.requestedBatchId, input.expected);
+  if (identity) return { kind: 'BLOCKED', message: identity, batchId: latest.id };
+  if (planChanged(input.loadedPlan, latest)) {
+    return {
+      kind: 'BLOCKED',
+      message: '批次计划已变化，请重新载入并核对。',
+      batchId: latest.id,
+      batch: latest,
+    };
+  }
+  const status = staleBatchProblem(latest, input.expectedStatus);
+  if (status) return { kind: 'BLOCKED', message: status, batchId: latest.id, batch: latest };
+  return { kind: 'OK', batch: latest };
+}
+
 export function batchToPreview(batch: MeipingImportBatch): MeipingImportPreview {
   const status: MeipingImportPreview['status'] =
     batch.status === 'PREVIEW'
@@ -221,19 +262,25 @@ export function MeipingImportApprovalPanel({
     context: number,
   ): Promise<MeipingImportBatch | null> {
     if (!preview || !loadedPlan) return null;
-    const latest = await readBatch(preview.batchId, context);
-    if (!latest || !isCurrent(context)) return null;
-    if (planChanged(loadedPlan, latest)) {
-      clearActionable('批次计划已变化，请重新载入并核对。', latest.id);
+    const result = await refreshBatchForWrite({
+      getBatch: (id) => getMeipingImportBatch(token, storeId, id),
+      requestedBatchId: preview.batchId,
+      expected: { storeId, sessionId, sourceChecksum },
+      loadedPlan,
+      expectedStatus: expected,
+      isCurrent: () => isCurrent(context),
+    });
+    if (result.kind === 'STALE') return null;
+    if (result.kind === 'BLOCKED') {
+      if (result.batch && !result.message.includes('计划已变化')) {
+        setPreview(batchToPreview(result.batch));
+        setStatus(result.message);
+      } else {
+        clearActionable(result.message, result.batchId);
+      }
       return null;
     }
-    const stale = staleBatchProblem(latest, expected);
-    if (stale) {
-      setPreview(batchToPreview(latest));
-      setStatus(stale);
-      return null;
-    }
-    return latest;
+    return result.batch;
   }
 
   async function approve() {

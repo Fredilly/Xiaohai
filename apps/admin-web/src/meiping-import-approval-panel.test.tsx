@@ -8,6 +8,7 @@ import {
   canExecutePreview,
   planChanged,
   planSignature,
+  refreshBatchForWrite,
   staleBatchProblem,
   validateBatchIdentity,
 } from './meiping-import-approval-panel';
@@ -42,6 +43,16 @@ function batch(overrides: Partial<MeipingImportBatch> = {}): MeipingImportBatch 
 }
 
 const context = { storeId: store, sessionId: session, sourceChecksum: checksum };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 describe('Meiping import approval panel', () => {
   it('exposes dry-run and independent approval actions without implying automatic import', () => {
@@ -154,5 +165,55 @@ describe('Meiping import approval panel', () => {
     expect(
       canExecutePreview(batchToPreview(batch({ status: 'APPROVED', canExecute: false })), true),
     ).toBe(false);
+  });
+
+  it('does not return a batch after the async context is invalidated', async () => {
+    let current = true;
+    const pending = deferred<MeipingImportBatch>();
+    const result = refreshBatchForWrite({
+      getBatch: () => pending.promise,
+      requestedBatchId: batchId,
+      expected: context,
+      loadedPlan: planSignature(batch().plan),
+      expectedStatus: 'PREVIEW',
+      isCurrent: () => current,
+    });
+    current = false;
+    pending.resolve(batch());
+    await expect(result).resolves.toEqual({ kind: 'STALE' });
+  });
+
+  it('blocks a changed plan, changed status, wrong id or failed read before a write', async () => {
+    const base = {
+      requestedBatchId: batchId,
+      expected: context,
+      loadedPlan: planSignature(batch().plan),
+      expectedStatus: 'PREVIEW' as const,
+      isCurrent: () => true,
+    };
+    const planChange = await refreshBatchForWrite({
+      ...base,
+      getBatch: () => Promise.resolve(batch({ plan: { ...batch().plan, totalRows: 9 } })),
+    });
+    expect(planChange.kind).toBe('BLOCKED');
+    expect(planChange.kind === 'BLOCKED' && planChange.message).toContain('计划已变化');
+
+    const statusChange = await refreshBatchForWrite({
+      ...base,
+      getBatch: () => Promise.resolve(batch({ status: 'APPROVED' })),
+    });
+    expect(statusChange.kind).toBe('BLOCKED');
+
+    const wrongId = await refreshBatchForWrite({
+      ...base,
+      getBatch: () => Promise.resolve(batch({ id: '00000000-0000-4000-8000-000000000099' })),
+    });
+    expect(wrongId.kind).toBe('BLOCKED');
+
+    const readFailure = await refreshBatchForWrite({
+      ...base,
+      getBatch: () => Promise.reject(new Error('network down')),
+    });
+    expect(readFailure.kind).toBe('BLOCKED');
   });
 });
