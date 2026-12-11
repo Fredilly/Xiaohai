@@ -35,6 +35,8 @@ describe('Meiping preflight API', () => {
         requirePermission: (_context: StaffAuthorizationContext, value: string) => {
           permission = value;
         },
+        hasPermission: (context: StaffAuthorizationContext, value: string) =>
+          context.permissions.includes(value),
       } as never,
       stores: {
         getStaffStore: () => Promise.resolve({ id: 'store-test', code: 'TEST-EAST' }),

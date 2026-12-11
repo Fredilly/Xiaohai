@@ -97,7 +97,8 @@ function renderIssue(issue: MeipingIssue) {
 
 export function MeipingPreflightManager({ token, me }: { token: string; me: StaffMeResponse }) {
   const permissions = useMemo(() => new Set(me.permissions), [me.permissions]);
-  const canPreflight = permissions.has('inventory.receive');
+  const canPreflight =
+    permissions.has('inventory.receive') || permissions.has('meiping.import.preview');
   const { canReadReview, canEditReview, canVerifyCorrection } = meipingReviewPermissions(
     me.permissions,
   );
