@@ -300,7 +300,7 @@ suite('Meiping import authority provisioning', () => {
     expect(await authorityState()).toEqual([
       {
         roles: 2,
-        role_permissions: 6,
+        role_permissions: 3,
         staff_roles: 2,
         operator_audits: 2,
         operator_session_version: 1,
@@ -315,11 +315,8 @@ suite('Meiping import authority provisioning', () => {
       .where(inArray(roles.key, ['MEIPING_IMPORT_OPERATOR', 'MEIPING_IMPORT_APPROVER']));
     expect(grantedPermissions.map((row) => `${row.role}|${row.permission}`).sort()).toEqual(
       [
-        'MEIPING_IMPORT_OPERATOR|inventory.receive',
-        'MEIPING_IMPORT_OPERATOR|inventory.stocktake',
         'MEIPING_IMPORT_OPERATOR|meiping.import.preview',
         'MEIPING_IMPORT_OPERATOR|meiping.import.execute',
-        'MEIPING_IMPORT_APPROVER|meiping.correction.review',
         'MEIPING_IMPORT_APPROVER|meiping.import.approve',
       ].sort(),
     );

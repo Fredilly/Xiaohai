@@ -42,27 +42,18 @@ function refuse(message) {
   process.exit(1);
 }
 
-const REQUIRED_EXISTING_PERMISSION_KEYS = [
-  'stores.read',
-  'inventory.receive',
-  'inventory.stocktake',
-  'meiping.correction.review',
-];
+const REQUIRED_EXISTING_PERMISSION_KEYS = ['stores.read'];
+const ALLOWED_TARGET_EXISTING_PERMISSION_KEYS = new Set(['stores.read']);
 const ROLES = [
   {
     key: 'MEIPING_IMPORT_OPERATOR',
-    permissions: [
-      'inventory.receive',
-      'inventory.stocktake',
-      'meiping.import.preview',
-      'meiping.import.execute',
-    ],
+    permissions: ['meiping.import.preview', 'meiping.import.execute'],
     env: 'MEIPING_GRANT_IMPORT_OPERATOR_LOGIN',
     accountIdEnv: 'MEIPING_GRANT_IMPORT_OPERATOR_ACCOUNT_ID',
   },
   {
     key: 'MEIPING_IMPORT_APPROVER',
-    permissions: ['meiping.correction.review', 'meiping.import.approve'],
+    permissions: ['meiping.import.approve'],
     env: 'MEIPING_GRANT_APPROVER_LOGIN',
     accountIdEnv: 'MEIPING_GRANT_APPROVER_ACCOUNT_ID',
   },
@@ -269,8 +260,13 @@ async function main() {
             throw new GrantError(`account ${login} must already hold stores.read`);
           }
         }
-        if (existingPermissions.some((row) => MANAGED_PERMISSION_KEYS.includes(row.key))) {
-          throw new GrantError('a target account already holds a managed one-time permission');
+        const outsideMatrix = existingPermissions.find(
+          (row) => !ALLOWED_TARGET_EXISTING_PERMISSION_KEYS.has(row.key),
+        );
+        if (outsideMatrix) {
+          throw new GrantError(
+            `account ${outsideMatrix.login} holds a permission outside the minimum matrix: ${outsideMatrix.key}`,
+          );
         }
       }
 

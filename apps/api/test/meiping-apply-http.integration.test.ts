@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { assertMeipingApplyDisposableDatabase } from './meiping-apply-database-guard.js';
 import { afterAll, describe, expect, it } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
@@ -138,36 +141,34 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
     created.stores = createdStores.map((store) => store.id);
     const storeAId: string = firstStore.id;
     const storeBId: string = secondStore.id;
-    const permissionKeys = [
-      'meiping.import.preview',
-      'meiping.import.approve',
-      'meiping.import.execute',
-    ];
-    const permissionRows = [] as Array<{ id: string }>;
-    for (const key of permissionKeys) {
+    const basePermissionKeys = ['stores.read', 'staff.manage'];
+    for (const key of basePermissionKeys) {
       const [existing] = await database!.db
         .select({ id: permissions.id })
         .from(permissions)
         .where(eq(permissions.key, key));
-      const [permission] = existing
-        ? [existing]
-        : await database!.db
-            .insert(permissions)
-            .values({ key, displayName: key, description: 'Disposable HTTP test permission' })
-            .returning({ id: permissions.id });
-      permissionRows.push(permission!);
-      if (!existing) created.permissionIds.push(permission!.id);
+      if (!existing) {
+        const [createdPermission] = await database!.db
+          .insert(permissions)
+          .values({ key, displayName: key })
+          .returning({ id: permissions.id });
+        created.permissionIds.push(createdPermission!.id);
+      }
     }
-    const [role] = await database!.db
+    const baseRows = await database!.db
+      .select({ id: permissions.id, key: permissions.key })
+      .from(permissions)
+      .where(inArray(permissions.key, basePermissionKeys));
+    const basePerm = new Map(baseRows.map((row) => [row.key, row.id]));
+    const [storeReadRole] = await database!.db
       .insert(roles)
-      .values({ key: `HTTP-ROLE-${suffix}`, displayName: 'HTTP test role' })
+      .values({ key: `HTTP-STORE-READ-${suffix}`, displayName: 'HTTP store read' })
       .returning({ id: roles.id });
-    created.role = role!.id;
-    await database!.db
-      .insert(rolePermissions)
-      .values(
-        permissionRows.map((permission) => ({ roleId: role!.id, permissionId: permission.id })),
-      );
+    created.role = storeReadRole!.id;
+    await database!.db.insert(rolePermissions).values({
+      roleId: storeReadRole!.id,
+      permissionId: basePerm.get('stores.read')!,
+    });
     const passwordHash = await new ScryptPasswordHasher().hash(password);
     const accounts = await database!.db
       .insert(staffAccounts)
@@ -175,22 +176,69 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
         { loginIdentifier: `http-a-${suffix}`, passwordHash },
         { loginIdentifier: `http-b-${suffix}`, passwordHash },
         { loginIdentifier: `http-reviewer-${suffix}`, passwordHash },
+        { loginIdentifier: `http-operator-${suffix}`, passwordHash },
       ])
       .returning({ id: staffAccounts.id, loginIdentifier: staffAccounts.loginIdentifier });
-    if (!accounts[0]?.id || !accounts[1]?.id || !accounts[2]?.id)
-      throw new Error('HTTP test staff accounts were not created');
-    const actorId: string = accounts[0].id;
-    const storeStaffId: string = accounts[1].id;
-    const reviewerId: string = accounts[2].id;
+    if (accounts.length !== 4) throw new Error('HTTP test staff accounts were not created');
+    const actorId: string = accounts[0]!.id;
+    const storeStaffId: string = accounts[1]!.id;
+    const reviewerId: string = accounts[2]!.id;
+    const operatorId: string = accounts[3]!.id;
     created.staff = accounts.map((account) => account.id);
+    const [operatorRole] = await database!.db
+      .insert(roles)
+      .values({ key: `HTTP-OPERATOR-${suffix}`, displayName: 'HTTP operator' })
+      .returning({ id: roles.id });
+    await database!.db.insert(rolePermissions).values({
+      roleId: operatorRole!.id,
+      permissionId: basePerm.get('staff.manage')!,
+    });
     await database!.db
       .insert(staffRoles)
-      .values(accounts.map((account) => ({ staffAccountId: account.id, roleId: role!.id })));
+      .values([
+        ...accounts.map((account) => ({ staffAccountId: account.id, roleId: storeReadRole!.id })),
+        { staffAccountId: operatorId, roleId: operatorRole!.id },
+      ]);
     await database!.db.insert(staffDataScopes).values([
+      { staffAccountId: operatorId, scopeType: 'GLOBAL', scopeId: null },
       { staffAccountId: actorId, scopeType: 'STORE', scopeId: storeAId },
       { staffAccountId: storeStaffId, scopeType: 'STORE', scopeId: storeBId },
       { staffAccountId: reviewerId, scopeType: 'STORE', scopeId: storeAId },
     ]);
+    const systemRows = (
+      await database!.db.execute(
+        sql`select system_identifier::text as sysid from pg_control_system()`,
+      )
+    ).rows as Array<{ sysid: string }>;
+    const provisionerPath = fileURLToPath(
+      new URL('../provision-meiping-import-authority.mjs', import.meta.url),
+    );
+    const provisionerSha = createHash('sha256').update(readFileSync(provisionerPath)).digest('hex');
+    const grant = spawnSync(
+      process.execPath,
+      ['--conditions=development', '--import', 'tsx/esm', provisionerPath],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          MEIPING_GRANT_MODE: 'GRANT',
+          MEIPING_GRANT_OPERATOR: 'http.test',
+          MEIPING_GRANT_OPERATOR_ACCOUNT_ID: operatorId,
+          MEIPING_GRANT_APPROVAL_ID: '123456',
+          MEIPING_GRANT_APPROVAL_EXPIRES_EPOCH: String(Math.floor(Date.now() / 1000) + 3600),
+          MEIPING_GRANT_APPROVED_SCRIPT_SHA256: provisionerSha,
+          MEIPING_GRANT_STORE_ID: storeAId,
+          MEIPING_GRANT_IMPORT_OPERATOR_ACCOUNT_ID: actorId,
+          MEIPING_GRANT_IMPORT_OPERATOR_LOGIN: accounts[0]!.loginIdentifier,
+          MEIPING_GRANT_APPROVER_ACCOUNT_ID: reviewerId,
+          MEIPING_GRANT_APPROVER_LOGIN: accounts[2]!.loginIdentifier,
+          MEIPING_GRANT_EXPECTED_DATABASE: new URL(process.env.DATABASE_URL!).pathname.slice(1),
+          MEIPING_GRANT_EXPECTED_SYSTEM_IDENTIFIER: systemRows[0]?.sysid ?? '',
+        },
+      },
+    );
+    expect(grant.status, grant.stderr).toBe(0);
+
     const report: MeipingPreflightReport = {
       sourceType: 'MEIPING_XLS',
       sourceChecksum: '9'.repeat(64),
@@ -289,9 +337,9 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
       expect(response.statusCode).toBe(200);
       return response.json<{ session: { token: string } }>().session.token;
     };
-    const tokenA = await login(accounts[0].loginIdentifier);
-    const tokenB = await login(accounts[1].loginIdentifier);
-    const tokenReviewer = await login(accounts[2].loginIdentifier);
+    const tokenA = await login(accounts[0]!.loginIdentifier);
+    const tokenB = await login(accounts[1]!.loginIdentifier);
+    const tokenReviewer = await login(accounts[2]!.loginIdentifier);
 
     // The temporary import identities hold only Meiping permissions, never
     // general inventory writes. A real stock-writing endpoint must reject them
@@ -336,7 +384,7 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
         ...request,
         headers: { authorization: `Bearer ${tokenA}` },
       });
-      expect(response.statusCode).toBe(request.method === 'GET' ? 200 : 409);
+      expect(response.statusCode).toBe(request.method === 'GET' ? 200 : 403);
     }
     const crossStoreRequests = [
       {
@@ -374,7 +422,7 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
       url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}/execute${queryA}`,
       headers: { authorization: `Bearer ${tokenReviewer}` },
     });
-    expect(disabledExecute.statusCode).toBe(409);
+    expect(disabledExecute.statusCode).toBe(403);
     await app.close();
   });
 });
