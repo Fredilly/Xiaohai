@@ -41,4 +41,18 @@ describe('HQ Admin module visibility', () => {
       ]),
     );
   });
+
+  it('shows the Meiping module for every dedicated import permission', () => {
+    for (const key of [
+      'meiping.import.preview',
+      'meiping.import.approve',
+      'meiping.import.execute',
+      'meiping.correction.review',
+    ]) {
+      expect(visibleAdminModules(['stores.read', key]).map((item) => item.key)).toContain(
+        'meiping',
+      );
+    }
+    expect(visibleAdminModules(['stores.read']).map((item) => item.key)).not.toContain('meiping');
+  });
 });

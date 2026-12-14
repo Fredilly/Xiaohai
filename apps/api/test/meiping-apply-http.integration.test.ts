@@ -224,31 +224,31 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
       new URL('../provision-meiping-import-authority.mjs', import.meta.url),
     );
     const provisionerSha = createHash('sha256').update(readFileSync(provisionerPath)).digest('hex');
-    const grant = spawnSync(
-      process.execPath,
-      ['--conditions=development', '--import', 'tsx/esm', provisionerPath],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          DATABASE_URL: owned!.url,
-          TEST_DATABASE_URL: owned!.url,
-          MEIPING_GRANT_MODE: 'GRANT',
-          MEIPING_GRANT_OPERATOR: 'http.test',
-          MEIPING_GRANT_OPERATOR_ACCOUNT_ID: operatorId,
-          MEIPING_GRANT_APPROVAL_ID: '123456',
-          MEIPING_GRANT_APPROVAL_EXPIRES_EPOCH: String(Math.floor(Date.now() / 1000) + 3600),
-          MEIPING_GRANT_APPROVED_SCRIPT_SHA256: provisionerSha,
-          MEIPING_GRANT_STORE_ID: storeAId,
-          MEIPING_GRANT_IMPORT_OPERATOR_ACCOUNT_ID: actorId,
-          MEIPING_GRANT_IMPORT_OPERATOR_LOGIN: accounts[0]!.loginIdentifier,
-          MEIPING_GRANT_APPROVER_ACCOUNT_ID: reviewerId,
-          MEIPING_GRANT_APPROVER_LOGIN: accounts[2]!.loginIdentifier,
-          MEIPING_GRANT_EXPECTED_DATABASE: owned!.databaseName,
-          MEIPING_GRANT_EXPECTED_SYSTEM_IDENTIFIER: systemRows[0]?.sysid ?? '',
-        },
-      },
-    );
+    const provisionerEnv = {
+      ...process.env,
+      DATABASE_URL: owned!.url,
+      TEST_DATABASE_URL: owned!.url,
+      MEIPING_GRANT_MODE: 'GRANT',
+      MEIPING_GRANT_OPERATOR: 'http.test',
+      MEIPING_GRANT_OPERATOR_ACCOUNT_ID: operatorId,
+      MEIPING_GRANT_APPROVAL_ID: '123456',
+      MEIPING_GRANT_APPROVAL_EXPIRES_EPOCH: String(Math.floor(Date.now() / 1000) + 3600),
+      MEIPING_GRANT_APPROVED_SCRIPT_SHA256: provisionerSha,
+      MEIPING_GRANT_STORE_ID: storeAId,
+      MEIPING_GRANT_IMPORT_OPERATOR_ACCOUNT_ID: actorId,
+      MEIPING_GRANT_IMPORT_OPERATOR_LOGIN: accounts[0]!.loginIdentifier,
+      MEIPING_GRANT_APPROVER_ACCOUNT_ID: reviewerId,
+      MEIPING_GRANT_APPROVER_LOGIN: accounts[2]!.loginIdentifier,
+      MEIPING_GRANT_EXPECTED_DATABASE: owned!.databaseName,
+      MEIPING_GRANT_EXPECTED_SYSTEM_IDENTIFIER: systemRows[0]?.sysid ?? '',
+    };
+    const runProvisioner = (overrides: Record<string, string> = {}) =>
+      spawnSync(
+        process.execPath,
+        ['--conditions=development', '--import', 'tsx/esm', provisionerPath],
+        { encoding: 'utf8', env: { ...provisionerEnv, ...overrides } },
+      );
+    const grant = runProvisioner();
     expect(grant.status, grant.stderr).toBe(0);
 
     const report: MeipingPreflightReport = {
@@ -350,7 +350,6 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
       return response.json<{ session: { token: string } }>().session.token;
     };
     const tokenA = await login(accounts[0]!.loginIdentifier);
-    const tokenB = await login(accounts[1]!.loginIdentifier);
     const tokenReviewer = await login(accounts[2]!.loginIdentifier);
 
     // The temporary import identities hold only Meiping permissions, never
@@ -361,16 +360,27 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
         await database!.db.execute(sql`
           select
             (select count(*)::int from inventory_transactions) as transactions,
-            (select coalesce(sum(on_hand), 0)::int from store_inventory) as on_hand
+            (select coalesce(sum(on_hand), 0)::int from store_inventory) as on_hand,
+            (select count(*)::int from stocktakes) as stocktakes,
+            (select count(*)::int from goods_receipts) as goods_receipts
         `)
       ).rows;
     const inventoryBefore = await inventoryState();
-    const unauthorizedReceiptPost = await app.inject({
-      method: 'POST',
-      url: `/api/v1/staff/inventory/goods-receipts/${randomUUID()}/post`,
-      headers: { authorization: `Bearer ${tokenB}` },
-    });
-    expect(unauthorizedReceiptPost.statusCode).toBe(403);
+    for (const token of [tokenA, tokenReviewer]) {
+      const unauthorizedReceiptPost = await app.inject({
+        method: 'POST',
+        url: `/api/v1/staff/inventory/goods-receipts/${randomUUID()}/post`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(unauthorizedReceiptPost.statusCode).toBe(403);
+      const unauthorizedStocktake = await app.inject({
+        method: 'POST',
+        url: '/api/v1/staff/inventory/stocktakes',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { storeId: storeAId, notes: null, skuIds: [randomUUID()] },
+      });
+      expect(unauthorizedStocktake.statusCode).toBe(403);
+    }
     expect(await inventoryState()).toEqual(inventoryBefore);
     const queryA = `?storeId=${storeAId}`;
     const queryB = `?storeId=${storeBId}`;
@@ -402,17 +412,26 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
       {
         method: 'GET' as const,
         url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}${queryB}`,
-        token: tokenB,
+        token: tokenA,
+        label: 'operator GET other store',
+      },
+      {
+        method: 'GET' as const,
+        url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}${queryB}`,
+        token: tokenReviewer,
+        label: 'approver GET other store',
       },
       {
         method: 'POST' as const,
         url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}/approve${queryB}`,
-        token: tokenB,
+        token: tokenReviewer,
+        label: 'approver approve other store',
       },
       {
         method: 'POST' as const,
         url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}/execute${queryB}`,
-        token: tokenB,
+        token: tokenA,
+        label: 'operator execute other store',
       },
     ];
     for (const request of crossStoreRequests) {
@@ -421,7 +440,7 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
         url: request.url,
         headers: { authorization: `Bearer ${request.token}` },
       });
-      expect(response.statusCode).toBe(403);
+      expect(response.statusCode, request.label).toBe(403);
     }
     const approved = await app.inject({
       method: 'POST',
@@ -432,9 +451,35 @@ suite('Meiping guarded apply HTTP Staff Auth and scope integration', () => {
     const disabledExecute = await app.inject({
       method: 'POST',
       url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}/execute${queryA}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(disabledExecute.statusCode).toBe(409);
+    const disabledBody = disabledExecute.json<{ error?: { code?: string } }>();
+    expect(disabledBody.error?.code).toBe('EXECUTION_DISABLED');
+    const approverExecute = await app.inject({
+      method: 'POST',
+      url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}/execute${queryA}`,
       headers: { authorization: `Bearer ${tokenReviewer}` },
     });
-    expect(disabledExecute.statusCode).toBe(403);
+    expect(approverExecute.statusCode).toBe(403);
+
+    const retire = runProvisioner({ MEIPING_GRANT_MODE: 'RETIRE' });
+    expect(retire.status, retire.stderr).toBe(0);
+    const oldSession = await app.inject({
+      method: 'GET',
+      url: `/api/v1/staff/migrations/meiping/import-batches/${batchId}${queryA}`,
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(oldSession.statusCode).toBe(401);
+    const tokenAfterRetire = await login(accounts[0]!.loginIdentifier);
+    const meAfterRetire = await app.inject({
+      method: 'GET',
+      url: '/api/v1/staff/me',
+      headers: { authorization: `Bearer ${tokenAfterRetire}` },
+    });
+    expect(meAfterRetire.statusCode).toBe(200);
+    const meBody = meAfterRetire.json<{ permissions?: string[] }>();
+    expect([...(meBody.permissions ?? [])].sort()).toEqual(['stores.read']);
     await app.close();
   });
 });

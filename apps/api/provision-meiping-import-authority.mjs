@@ -3,11 +3,11 @@
  * One-time, operator-only Meiping import authority provisioning / retirement.
  *
  * Two-person model:
- *   - named import operator: inventory.receive + inventory.stocktake +
- *     meiping.import.preview + meiping.import.execute
+ *   - named import operator: meiping.import.preview + meiping.import.execute
  *   - distinct named approver: meiping.import.approve (also accepted by independent review)
- * Both accounts must already exist, be enabled, hold stores.read and have
- * exactly the same approved STORE scope. This program never grants stores.read.
+ * Both accounts must already exist, be enabled, hold ONLY stores.read as their
+ * existing permission, and have exactly the same approved STORE scope. This
+ * program never grants stores.read and never grants general inventory writes.
  *
  * Runs inside the exact pinned API runtime, no image change:
  *
