@@ -95,7 +95,9 @@ describe('Meiping apply integration disposable database guard', () => {
     it('checks database target before connecting in ' + file, () => {
       const source = readFileSync(new URL(file, import.meta.url), 'utf8');
       const guard = 'assertMeipingApplyDisposableDatabase(process.env)';
-      const connection = 'createDatabase(process.env)';
+      const connection = source.includes('createDatabase(process.env)')
+        ? 'createDatabase(process.env)'
+        : 'createOwnedIntegrationDatabase(process.env)';
       expect(source.indexOf(guard)).toBeGreaterThanOrEqual(0);
       expect(source.indexOf(connection)).toBeGreaterThan(source.indexOf(guard));
       expect(source).not.toContain('process.env.DATABASE_URL ? createDatabase(process.env)');

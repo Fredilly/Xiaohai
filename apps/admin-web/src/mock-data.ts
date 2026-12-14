@@ -133,6 +133,12 @@ export function visibleAdminModules(permissions: readonly string[]): ModulePrevi
     (item) =>
       !item.requiredPermission ||
       permissions.includes(item.requiredPermission) ||
-      (item.key === 'meiping' && permissions.includes('meiping.correction.review')),
+      (item.key === 'meiping' &&
+        [
+          'meiping.correction.review',
+          'meiping.import.preview',
+          'meiping.import.approve',
+          'meiping.import.execute',
+        ].some((key) => permissions.includes(key))),
   );
 }

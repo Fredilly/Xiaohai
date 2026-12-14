@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { StaffAuthorizationService } from '../auth/staff-authorization.js';
-import type { StoreNetworkService } from '../stores/store-service.js';
+import { StoreNetworkError, type StoreNetworkService } from '../stores/store-service.js';
 import { ConsumerAuthError } from '../auth/errors.js';
 import {
   MeipingApplyError,
@@ -114,6 +114,12 @@ function fail(request: FastifyRequest, reply: FastifyReply, error: unknown) {
     return reply
       .status(error.statusCode)
       .send({ error: { code: error.code, message: 'Forbidden', requestId: request.id } });
+  }
+  if (error instanceof StoreNetworkError) {
+    const status = error.code === 'SCOPE_MISMATCH' ? 403 : error.code === 'NOT_FOUND' ? 404 : 409;
+    return reply.status(status).send({
+      error: { code: error.code, message: 'Forbidden', requestId: request.id },
+    });
   }
   if (error instanceof MeipingApplyError) {
     const status =
