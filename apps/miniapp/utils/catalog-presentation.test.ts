@@ -149,13 +149,15 @@ describe('mixed goods and book catalog presentation (#208)', () => {
     expect(view.galleryUrls).toEqual([]);
   });
 
-  it('does not advertise a price as purchasable when every SKU is disabled', () => {
+  it('shows the reference price but no purchase promise when every SKU is disabled', () => {
     const view = presentCatalogProduct(
       fixture({
         skus: [{ id: 'off', code: 'OFF', name: '盒装', priceMinor: 1200, availableForSale: false }],
       }),
     );
-    expect(view.displayPriceText).toBe('暂不可购买');
+    expect(view.displayPriceText).toBe('参考价 ¥12.00');
+    expect(view.purchaseNote).toBe('线上暂不可购买，可到店选购');
+    expect(view.skus[0]?.availableForSale).toBe(false);
   });
 
   it('renders a safe empty-price state for malformed or incomplete catalog snapshots', () => {

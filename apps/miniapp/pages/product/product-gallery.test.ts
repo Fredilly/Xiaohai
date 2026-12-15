@@ -300,7 +300,6 @@ describe('product detail media gallery (#208)', () => {
     expect(searchInventory).toHaveBeenCalledExactlyOnceWith({
       storeId: scopedIds.storeId,
       skuId: scopedIds.skuId,
-      availability: 'SALE',
       limit: 2,
     });
     expect(current.data.product?.skus).toMatchObject([
@@ -327,13 +326,11 @@ describe('product detail media gallery (#208)', () => {
     expect(searchInventory).toHaveBeenNthCalledWith(1, {
       storeId: scopedIds.storeId,
       skuId: scopedIds.skuId,
-      availability: 'SALE',
       limit: 2,
     });
     expect(searchInventory).toHaveBeenNthCalledWith(2, {
       storeId: scopedIds.storeId,
       q: 'BOOK-TEST',
-      availability: 'SALE',
       limit: 100,
     });
     expect(current.data.product?.skus).toMatchObject([{ id: scopedIds.skuId, priceMinor: 100 }]);
@@ -387,7 +384,7 @@ describe('product detail media gallery (#208)', () => {
     await vi.waitFor(() => expect(current.data.loading).toBe(false));
     expect(current.data.error).toBe(false);
     expect(current.data.product?.skus).toEqual([]);
-    expect(current.data.storeInventoryMessage).toContain('无可购买库存');
+    expect(current.data.storeInventoryMessage).toContain('暂无公开库存或参考价');
   });
 
   it('never falls back to global catalog pricing after an invalid store link, including on return', async () => {
@@ -443,7 +440,7 @@ describe('product detail media gallery (#208)', () => {
     await vi.waitFor(() => expect(current.data.loading).toBe(false));
     expect(current.data.error).toBe(false);
     expect(current.data.product?.skus).toEqual([]);
-    expect(current.data.storeInventoryMessage).toContain('无可购买库存');
+    expect(current.data.storeInventoryMessage).toContain('暂无公开库存或参考价');
     await current.add.call(current, {
       currentTarget: { dataset: { sku: scopedIds.skuId } },
     } as never);
