@@ -25,6 +25,7 @@
     <text wx:else class="state-copy">以下为商品参考价，实际售价以所选门店为准。</text>
     <text wx:if="{{storeInventoryMessage}}" class="state-copy">{{storeInventoryMessage}}</text>
     <view class="sku-list"><view wx:for="{{product.skus}}" wx:key="id" class="sku-row"><view><text class="card-title">{{item.name}}</text><text class="price">¥{{item.priceMinor / 100}}</text></view><button wx:if="{{transactionsEnabled}}" class="primary-btn" data-sku="{{item.id}}" disabled="{{!item.availableForSale || addingSku}}" loading="{{addingSku === item.id}}" bindtap="add">{{item.availableForSale ? '加入购物车' : '暂不可购买'}}</button></view></view>
+    <text wx:if="{{storeAvailable >= 0}}" class="muted">本店可用库存 {{storeAvailable}} 件</text>
     <text wx:if="{{product.purchaseNote}}" class="muted">{{product.purchaseNote}}</text>
     <text wx:if="{{!transactionsEnabled}}" class="state-copy">首发版本仅提供商品和门店库存查询，在线购买暂未开放。</text>
     <text wx:if="{{message}}" class="state-copy">{{message}}</text>

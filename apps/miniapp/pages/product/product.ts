@@ -84,6 +84,7 @@ Page({
     storeId: '',
     sourceSkuId: '',
     storeInventoryMessage: '',
+    storeAvailable: null as number | null,
     product: null as DisplayProduct | null,
     loading: true,
     error: false,
@@ -140,10 +141,12 @@ Page({
       accessMessage: '',
       message: '',
       storeInventoryMessage: '',
+      storeAvailable: null as number | null,
     });
     try {
       let product = await getProduct(id);
       let storeInventoryMessage = '';
+      let storeAvailable: number | null = null;
       if (this.data.storeId) {
         const { storeId, sourceSkuId } = this.data;
         const items = await readStoreSkuInventory(product, storeId, sourceSkuId);
@@ -182,6 +185,7 @@ Page({
                 ]
               : [],
         };
+        if (showSku && listing) storeAvailable = listing.stock.available;
         if (!showSku) storeInventoryMessage = '本店暂无公开库存或参考价，请返回门店页重新查询。';
       }
       if (
@@ -199,6 +203,7 @@ Page({
           gallery: detailGallery(presented),
         },
         storeInventoryMessage,
+        storeAvailable,
         loading: false,
         error: false,
         ...(this.pendingCartReview

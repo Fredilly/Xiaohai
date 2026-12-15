@@ -447,6 +447,30 @@ describe('product detail media gallery (#208)', () => {
     expect(addCartItem).not.toHaveBeenCalled();
   });
 
+  it('shows a non-sale in-stock book with store quantity but cannot add it to the cart', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory).mockResolvedValueOnce([
+      {
+        ...scopedInventory(),
+        sku: { ...scopedInventory().sku, availableForSale: false },
+        sellAvailable: false,
+      },
+    ] as never);
+    const current = makePage();
+    current.onLoad.call(current, {
+      id: scopedIds.productId,
+      storeId: scopedIds.storeId,
+      skuId: scopedIds.skuId,
+    });
+    await vi.waitFor(() => expect(current.data.product?.skus).toHaveLength(1));
+    expect(current.data.product?.skus?.[0]).toMatchObject({ availableForSale: false });
+    expect(current.data.storeAvailable).toBe(2);
+    await current.add.call(current, {
+      currentTarget: { dataset: { sku: scopedIds.skuId } },
+    } as never);
+    expect(addCartItem).not.toHaveBeenCalled();
+  });
+
   it('discards an in-flight store inventory result when the page is hidden', async () => {
     mocks.getProduct.mockResolvedValueOnce(scopedProduct());
     let releaseInventory!: (rows: Awaited<ReturnType<typeof searchInventory>>) => void;
