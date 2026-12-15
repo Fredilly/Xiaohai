@@ -156,7 +156,7 @@ describe('mixed goods and book catalog presentation (#208)', () => {
       }),
     );
     expect(view.displayPriceText).toBe('参考价 ¥12.00');
-    expect(view.purchaseNote).toBe('线上暂不可购买，可到店选购');
+    expect(view.purchaseNote).toBe('线上购买暂未开放');
     expect(view.skus[0]?.availableForSale).toBe(false);
   });
 

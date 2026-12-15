@@ -84,7 +84,7 @@ Page({
     storeId: '',
     sourceSkuId: '',
     storeInventoryMessage: '',
-    storeAvailable: null as number | null,
+    storeStockText: '',
     product: null as DisplayProduct | null,
     loading: true,
     error: false,
@@ -141,7 +141,7 @@ Page({
       accessMessage: '',
       message: '',
       storeInventoryMessage: '',
-      storeAvailable: null as number | null,
+      storeStockText: '',
     });
     try {
       let product = await getProduct(id);
@@ -161,7 +161,6 @@ Page({
         if (items.length > 1 || (items.length && !listedSku))
           throw new Error('STORE_SKU_CONTEXT_MISMATCH');
         const listing = items[0];
-        const isNonBook = !product.title && !product.author && !product.isbn && !product.publisher;
         const hasScopedStock =
           Boolean(listedSku) &&
           Number.isSafeInteger(listing?.stock.available) &&
@@ -203,7 +202,10 @@ Page({
           gallery: detailGallery(presented),
         },
         storeInventoryMessage,
-        storeAvailable,
+        storeStockText:
+          storeAvailable === null
+            ? ''
+            : `本店可用库存 ${storeAvailable} ${presented.isBook ? '本' : '件'}`,
         loading: false,
         error: false,
         ...(this.pendingCartReview

@@ -75,7 +75,7 @@ export function presentCatalogProduct(product: Product): DisplayProduct {
       ? '暂无报价'
       : `参考价 ¥${(lowestPrice / 100).toFixed(2)}${referenceSkus.length > 1 ? ' 起' : ''}`;
   const purchaseNote =
-    lowestPrice !== null && purchasableSkus.length === 0 ? '线上暂不可购买，可到店选购' : '';
+    lowestPrice !== null && purchasableSkus.length === 0 ? '线上购买暂未开放' : '';
 
   const galleryUrls = [...new Set([displayCoverUrl, ...mediaUrls].filter(Boolean))];
   return {

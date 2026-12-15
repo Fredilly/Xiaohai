@@ -177,6 +177,7 @@ describe('product detail media gallery (#208)', () => {
     expect(page.data.product?.skus).toMatchObject([
       { id: scopedIds.skuId, priceMinor: 1390, availableForSale: false },
     ]);
+    expect(page.data.storeStockText).toContain('2 件');
   });
 
   it('does not repeat the first gallery photo when it also supplies the missing main cover', async () => {
@@ -464,7 +465,7 @@ describe('product detail media gallery (#208)', () => {
     });
     await vi.waitFor(() => expect(current.data.product?.skus).toHaveLength(1));
     expect(current.data.product?.skus?.[0]).toMatchObject({ availableForSale: false });
-    expect(current.data.storeAvailable).toBe(2);
+    expect(current.data.storeStockText).toContain('2 本');
     await current.add.call(current, {
       currentTarget: { dataset: { sku: scopedIds.skuId } },
     } as never);
