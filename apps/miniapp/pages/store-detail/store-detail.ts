@@ -308,7 +308,7 @@ Page({
 
   openInventoryProduct(event: WechatMiniprogram.TouchEvent) {
     const skuId = String(event.currentTarget.dataset.id ?? '');
-    const item = this.data.inventoryItems.find((row) => row.key === skuId && row.sellAvailable);
+    const item = this.data.inventoryItems.find((row) => row.key === skuId);
     if (
       !item ||
       this.wasHidden ||

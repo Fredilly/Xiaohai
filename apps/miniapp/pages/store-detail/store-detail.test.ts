@@ -226,6 +226,36 @@ describe('Public inventory in store detail', () => {
     });
   });
 
+  it('opens an in-stock book detail even when it is not sellable and shows reference price', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const skuId = '33333333-3333-4333-8333-333333333333';
+    const productId = '55555555-5555-4555-8555-555555555555';
+    storeRead.mockResolvedValueOnce({ ...store, id: storeId } as never);
+    inventory.mockResolvedValueOnce([
+      {
+        ...book,
+        store: { id: storeId },
+        sku: { ...book.sku, id: skuId },
+        product: { id: productId },
+        stock: { available: 3 },
+        sellAvailable: false,
+        rentAvailable: false,
+      },
+    ] as never);
+    const current = page();
+    current.onLoad({ id: storeId });
+    await vi.waitFor(() => expect(current.data.inventoryItems).toHaveLength(1));
+    expect(current.data.inventoryItems[0]).toMatchObject({
+      available: 3,
+      rentAvailable: false,
+      priceText: '¥1.00',
+    });
+    current.openInventoryProduct({ currentTarget: { dataset: { id: skuId } } });
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith({
+      url: `/pages/product/product?id=${productId}&storeId=${storeId}&skuId=${skuId}`,
+    });
+  });
+
   it('fails closed if the inventory API returns another store’s stock', async () => {
     inventory.mockResolvedValueOnce([{ ...book, store: { id: 'store-b' } }] as never);
     const current = page();

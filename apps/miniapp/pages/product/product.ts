@@ -43,7 +43,7 @@ async function readStoreSkuInventory(product: Product, storeId: string, skuId: s
     }));
   }
   try {
-    return await searchInventory({ storeId, skuId, availability: 'SALE', limit: 2 });
+    return await searchInventory({ storeId, skuId, limit: 2 });
   } catch (error) {
     // Old Staging APIs reject the newly introduced `skuId` selector with 400.
     // A bounded SKU-code search is read-only; exact identity and store pricing
@@ -60,7 +60,6 @@ async function readStoreSkuInventory(product: Product, storeId: string, skuId: s
     const candidates = await searchInventory({
       storeId,
       q: code,
-      availability: 'SALE',
       limit: 100,
     });
     if (candidates.some((item) => item.store.id !== storeId))
@@ -85,6 +84,7 @@ Page({
     storeId: '',
     sourceSkuId: '',
     storeInventoryMessage: '',
+    storeStockText: '',
     product: null as DisplayProduct | null,
     loading: true,
     error: false,
@@ -141,10 +141,12 @@ Page({
       accessMessage: '',
       message: '',
       storeInventoryMessage: '',
+      storeStockText: '',
     });
     try {
       let product = await getProduct(id);
       let storeInventoryMessage = '';
+      let storeAvailable: number | null = null;
       if (this.data.storeId) {
         const { storeId, sourceSkuId } = this.data;
         const items = await readStoreSkuInventory(product, storeId, sourceSkuId);
@@ -159,18 +161,16 @@ Page({
         if (items.length > 1 || (items.length && !listedSku))
           throw new Error('STORE_SKU_CONTEXT_MISMATCH');
         const listing = items[0];
-        const isNonBook = !product.title && !product.author && !product.isbn && !product.publisher;
         const hasScopedStock =
           Boolean(listedSku) &&
           Number.isSafeInteger(listing?.stock.available) &&
           (listing?.stock.available ?? 0) > 0 &&
           Number.isSafeInteger(listing?.sku.priceMinor) &&
           (listing?.sku.priceMinor ?? -1) >= 0;
-        // Food SKUs may be intentionally unavailable for sale, but their
-        // store-local stock and reference price remain safe to inspect.
-        const showSku =
-          hasScopedStock &&
-          (isNonBook || (Boolean(listedSku?.availableForSale) && Boolean(listing?.sellAvailable)));
+        // Display the real store stock and reference price for any in-stock
+        // SKU. Online purchase stays a separate gate: availableForSale here is
+        // never true merely because stock exists.
+        const showSku = hasScopedStock;
         product = {
           ...product,
           skus:
@@ -184,10 +184,8 @@ Page({
                 ]
               : [],
         };
-        if (!showSku)
-          storeInventoryMessage = isNonBook
-            ? '本店当前无公开库存或售价，请返回门店页重新查询。'
-            : '本店当前无可购买库存，请返回门店页重新查询。';
+        if (showSku && listing) storeAvailable = listing.stock.available;
+        if (!showSku) storeInventoryMessage = '本店暂无公开库存或参考价，请返回门店页重新查询。';
       }
       if (
         sequence !== this.readSequence ||
@@ -204,6 +202,10 @@ Page({
           gallery: detailGallery(presented),
         },
         storeInventoryMessage,
+        storeStockText:
+          storeAvailable === null
+            ? ''
+            : `本店可用库存 ${storeAvailable} ${presented.isBook ? '本' : '件'}`,
         loading: false,
         error: false,
         ...(this.pendingCartReview

@@ -177,6 +177,7 @@ describe('product detail media gallery (#208)', () => {
     expect(page.data.product?.skus).toMatchObject([
       { id: scopedIds.skuId, priceMinor: 1390, availableForSale: false },
     ]);
+    expect(page.data.storeStockText).toContain('2 件');
   });
 
   it('does not repeat the first gallery photo when it also supplies the missing main cover', async () => {
@@ -300,7 +301,6 @@ describe('product detail media gallery (#208)', () => {
     expect(searchInventory).toHaveBeenCalledExactlyOnceWith({
       storeId: scopedIds.storeId,
       skuId: scopedIds.skuId,
-      availability: 'SALE',
       limit: 2,
     });
     expect(current.data.product?.skus).toMatchObject([
@@ -327,13 +327,11 @@ describe('product detail media gallery (#208)', () => {
     expect(searchInventory).toHaveBeenNthCalledWith(1, {
       storeId: scopedIds.storeId,
       skuId: scopedIds.skuId,
-      availability: 'SALE',
       limit: 2,
     });
     expect(searchInventory).toHaveBeenNthCalledWith(2, {
       storeId: scopedIds.storeId,
       q: 'BOOK-TEST',
-      availability: 'SALE',
       limit: 100,
     });
     expect(current.data.product?.skus).toMatchObject([{ id: scopedIds.skuId, priceMinor: 100 }]);
@@ -387,7 +385,7 @@ describe('product detail media gallery (#208)', () => {
     await vi.waitFor(() => expect(current.data.loading).toBe(false));
     expect(current.data.error).toBe(false);
     expect(current.data.product?.skus).toEqual([]);
-    expect(current.data.storeInventoryMessage).toContain('无可购买库存');
+    expect(current.data.storeInventoryMessage).toContain('暂无公开库存或参考价');
   });
 
   it('never falls back to global catalog pricing after an invalid store link, including on return', async () => {
@@ -443,7 +441,31 @@ describe('product detail media gallery (#208)', () => {
     await vi.waitFor(() => expect(current.data.loading).toBe(false));
     expect(current.data.error).toBe(false);
     expect(current.data.product?.skus).toEqual([]);
-    expect(current.data.storeInventoryMessage).toContain('无可购买库存');
+    expect(current.data.storeInventoryMessage).toContain('暂无公开库存或参考价');
+    await current.add.call(current, {
+      currentTarget: { dataset: { sku: scopedIds.skuId } },
+    } as never);
+    expect(addCartItem).not.toHaveBeenCalled();
+  });
+
+  it('shows a non-sale in-stock book with store quantity but cannot add it to the cart', async () => {
+    mocks.getProduct.mockResolvedValueOnce(scopedProduct());
+    vi.mocked(searchInventory).mockResolvedValueOnce([
+      {
+        ...scopedInventory(),
+        sku: { ...scopedInventory().sku, availableForSale: false },
+        sellAvailable: false,
+      },
+    ] as never);
+    const current = makePage();
+    current.onLoad.call(current, {
+      id: scopedIds.productId,
+      storeId: scopedIds.storeId,
+      skuId: scopedIds.skuId,
+    });
+    await vi.waitFor(() => expect(current.data.product?.skus).toHaveLength(1));
+    expect(current.data.product?.skus?.[0]).toMatchObject({ availableForSale: false });
+    expect(current.data.storeStockText).toContain('2 本');
     await current.add.call(current, {
       currentTarget: { dataset: { sku: scopedIds.skuId } },
     } as never);
