@@ -20,6 +20,8 @@ import { visibleAdminModules } from './mock-data';
 import { NavIcon } from './nav-icon';
 import { MeipingPreflightManager } from './meiping-preflight-manager';
 
+import { installSessionExpiryInterceptor } from './session-expiry';
+
 const tokenKey = 'staff_session_token';
 
 function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
@@ -252,6 +254,18 @@ function App() {
   const [checking, setChecking] = useState(Boolean(token));
   const [authError, setAuthError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  useEffect(
+    () =>
+      installSessionExpiryInterceptor({
+        storage: sessionStorage,
+        onExpired: () => {
+          setToken(null);
+          setMe(null);
+          setAuthError(false);
+        },
+      }),
+    [],
+  );
   useEffect(() => {
     if (!token) {
       setChecking(false);
@@ -264,7 +278,7 @@ function App() {
     setAuthError(false);
     void getStaffMe(token)
       .then((r) => {
-        if (cancelled) return;
+        if (cancelled || sessionStorage.getItem(tokenKey) !== token) return;
         if (!r) {
           sessionStorage.removeItem(tokenKey);
           setToken(null);
@@ -272,7 +286,7 @@ function App() {
         } else setMe(r);
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || sessionStorage.getItem(tokenKey) !== token) return;
         setMe(null);
         setAuthError(true);
       })

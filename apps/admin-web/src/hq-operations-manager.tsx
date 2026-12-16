@@ -175,11 +175,13 @@ export function HqOperationsManager({
                 onChange={(event) => setSelectedStoreId(event.target.value)}
               >
                 <option value="">全部授权范围</option>
-                {stores.stores.map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.name} · {store.city}
-                  </option>
-                ))}
+                {stores.stores
+                  .filter((store) => store.operationalStatus === 'ACTIVE')
+                  .map((store) => (
+                    <option key={store.id} value={store.id}>
+                      {store.name} · {store.city}
+                    </option>
+                  ))}
               </select>
             </label>
           )}
@@ -214,6 +216,8 @@ export function HqOperationsManager({
             suppliers={suppliers}
             selectedStoreId={selectedStoreId}
             canReadSuppliers={canReadSuppliers}
+            loadFailed={!loading && inventory === null && Boolean(status)}
+            onRetry={() => setRefreshKey((value) => value + 1)}
           />
           <HqInventoryWorkflows
             key={selectedStoreId || 'all'}
@@ -284,6 +288,8 @@ function InventoryView({
   suppliers,
   selectedStoreId,
   canReadSuppliers,
+  loadFailed,
+  onRetry,
 }: {
   inventory: InventoryResult | null;
   alerts: AlertsResult | null;
@@ -291,15 +297,30 @@ function InventoryView({
   suppliers: SuppliersResult | null;
   selectedStoreId: string;
   canReadSuppliers: boolean;
+  loadFailed: boolean;
+  onRetry: () => void;
 }) {
   const available = inventory?.items.reduce((sum, item) => sum + item.available, 0) ?? 0;
   return (
     <>
       <section className="panel">
         <h3>库存余额</h3>
-        <p>
-          SKU：{inventory?.items.length ?? 0} · 可用库存：{available}
-        </p>
+        {inventory === null ? (
+          loadFailed ? (
+            <p className="form-error" role="alert">
+              库存加载失败，未显示数量。
+              <button className="secondary" onClick={onRetry}>
+                重试
+              </button>
+            </p>
+          ) : (
+            <p className="muted">正在加载库存…</p>
+          )
+        ) : (
+          <p>
+            SKU：{inventory.items.length} · 可用库存：{available}
+          </p>
+        )}
         <div className="table-wrap">
           <table>
             <thead>

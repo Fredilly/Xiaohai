@@ -165,6 +165,7 @@ export function HqStoreOrganizationEditor({
           {stores.map((store) => (
             <option key={store.id} value={store.id}>
               {store.name}
+              {store.operationalStatus === 'INACTIVE' ? '（已停用）' : ''}
             </option>
           ))}
         </select>

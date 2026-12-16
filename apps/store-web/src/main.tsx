@@ -17,6 +17,8 @@ import { DashboardPanel } from './dashboard-panel';
 import { MeipingReviewPanel } from './meiping-review-panel';
 import { RouteAccessNotice } from './route-access-notice';
 
+import { installSessionExpiryInterceptor } from './session-expiry';
+
 const tokenKey = 'staff_session_token';
 const selectedStoreKey = 'staff_selected_store_id';
 
@@ -269,6 +271,19 @@ function App() {
   const [checking, setChecking] = useState(Boolean(token));
   const [authError, setAuthError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  useEffect(
+    () =>
+      installSessionExpiryInterceptor({
+        storage: sessionStorage,
+        onExpired: () => {
+          sessionStorage.removeItem(selectedStoreKey);
+          setToken(null);
+          setMe(null);
+          setAuthError(false);
+        },
+      }),
+    [],
+  );
   useEffect(() => {
     if (!token) {
       setChecking(false);
@@ -292,7 +307,7 @@ function App() {
         }
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || sessionStorage.getItem(tokenKey) !== token) return;
         setMe(null);
         setAuthError(true);
       })
