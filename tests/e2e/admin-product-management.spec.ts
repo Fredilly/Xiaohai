@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 
 const ids = {
   staff: '11111111-1111-4111-8111-111111111111',
@@ -67,9 +68,16 @@ async function setup(
     lookupStatus?: number;
     lookup?: Record<string, unknown>;
     updateStatus?: number;
+    lookupHandler?: (route: Route, call: number) => Promise<void> | void;
+    listHandler?: (route: Route, url: URL, call: number) => Promise<void> | void;
+    catalogHandler?: (route: Route, call: number) => Promise<void> | void;
+    createHandler?: (route: Route) => Promise<void> | void;
   } = {},
 ) {
   const permissions = options.permissions ?? ['catalog.manage', 'stores.read', 'catalog.edit'];
+  let lookupCalls = 0;
+  let listCalls = 0;
+  let catalogCalls = 0;
   await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'session'));
   await page.route('**/api/v1/**', (route) => {
     const url = new URL(route.request().url());
@@ -88,6 +96,8 @@ async function setup(
       return route.fulfill({ json: { stores: [store] } });
     }
     if (path === '/api/v1/staff/catalog/products' && method === 'GET') {
+      listCalls += 1;
+      if (options.listHandler) return options.listHandler(route, url, listCalls);
       return options.listStatus
         ? route.fulfill({
             status: options.listStatus,
@@ -98,6 +108,8 @@ async function setup(
           });
     }
     if (path === '/api/v1/staff/catalog/books/lookup' && method === 'GET') {
+      lookupCalls += 1;
+      if (options.lookupHandler) return options.lookupHandler(route, lookupCalls);
       return route.fulfill({
         status: options.lookupStatus ?? 200,
         json: options.lookup ?? {
@@ -131,7 +143,13 @@ async function setup(
         : route.fulfill({ json: product });
     }
     if (path === '/api/v1/staff/catalog/products' && method === 'POST') {
+      if (options.createHandler) return options.createHandler(route);
       return route.fulfill({ status: 201, json: product });
+    }
+    if (path.startsWith('/api/v1/staff/catalog/stores/') && path.endsWith('/items')) {
+      catalogCalls += 1;
+      if (options.catalogHandler) return options.catalogHandler(route, catalogCalls);
+      return route.fulfill({ status: 404, json: {} });
     }
     return route.fulfill({ status: 404, json: {} });
   });
@@ -210,8 +228,172 @@ test('version conflict surfaces the reload path', async ({ page }) => {
   await setup(page, { updateStatus: 409 });
   page.on('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: '编辑' }).click();
-  await page.getByLabel('SKU 参考价（人民币元，不覆盖门店售价）').fill('31.00');
+  await page.getByLabel('参考价（人民币元，不覆盖门店售价）').fill('31.00');
   await page.getByRole('button', { name: '保存' }).click();
   await expect(page.getByText(/冲突/)).toBeVisible();
   await expect(page.getByRole('button', { name: '重新加载最新商品资料' })).toBeVisible();
+});
+
+test('deferred lookup fills only blanks and never overwrites manual title or price', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await setup(page, {
+    lookupHandler: async (route) => {
+      await gate;
+      await route.fulfill({
+        json: {
+          source: 'OPEN_LIBRARY',
+          existingProductId: null,
+          book: {
+            title: 'OL 书名',
+            author: 'OL 作者',
+            isbn: '9787554854488',
+            publisher: 'OL 出版社',
+            coverUrl: 'https://covers.example.invalid/x.jpg',
+          },
+          suggestedPriceMinor: 9999,
+        },
+      });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  await page.getByLabel('图书名称').fill('人工书名');
+  await page.getByLabel('参考价（人民币元，不覆盖门店售价）').fill('12.00');
+  release();
+  await expect(page.getByRole('status').filter({ hasText: 'Open Library' })).toBeVisible();
+  await expect(page.getByLabel('图书名称')).toHaveValue('人工书名');
+  await expect(page.getByLabel('作者')).toHaveValue('OL 作者');
+  await expect(page.getByLabel('出版社')).toHaveValue('OL 出版社');
+  await expect(page.getByLabel('参考价（人民币元，不覆盖门店售价）')).toHaveValue('12.00');
+  await expect(page.getByLabel('封面 URL')).toHaveValue('');
+});
+
+test('the same unchanged ISBN is queried only once across Enter, button and blur', async ({
+  page,
+}) => {
+  let calls = 0;
+  await setup(page, {
+    lookupHandler: async (route) => {
+      calls += 1;
+      await route.fulfill({
+        json: {
+          source: 'OPEN_LIBRARY',
+          existingProductId: null,
+          book: {
+            title: '水浒传',
+            author: '(明)施耐庵等',
+            isbn: '9787554854488',
+            publisher: '广东教育出版社',
+            coverUrl: null,
+          },
+          suggestedPriceMinor: null,
+        },
+      });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Open Library' })).toBeVisible();
+  await isbn.press('Enter');
+  await isbn.blur();
+  await expect.poll(() => calls).toBe(1);
+});
+
+test('a real create succeeds after a failed lookup with manual data', async ({ page }) => {
+  let created = 0;
+  await setup(page, {
+    lookupStatus: 500,
+    createHandler: async (route) => {
+      created += 1;
+      await route.fulfill({ status: 201, json: product });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  await expect(page.getByText(/检索失败/)).toBeVisible();
+  await page.getByLabel('图书名称').fill('手工书名');
+  await page.getByLabel('作者').fill('手工作者');
+  await page.getByLabel('SKU 名称').fill('标准');
+  await page.getByLabel('参考价（人民币元，不覆盖门店售价）').fill('10.00');
+  await page.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => created).toBe(1);
+  await expect(page.getByRole('heading', { name: '新增商品' })).toHaveCount(0);
+});
+
+test('cross-store editor distinguishes a failed load from a genuine empty list', async ({
+  page,
+}) => {
+  let status = 500;
+  await setup(page, {
+    catalogHandler: async (route) => {
+      if (status === 500) return route.fulfill({ status: 500, json: {} });
+      return route.fulfill({
+        json: { storeId: ids.store, offset: 0, limit: 30, hasMore: false, items: [] },
+      });
+    },
+  });
+  await page.getByText('门店商品资料（跨门店编辑）').click();
+  await expect(page.getByRole('alert').filter({ hasText: '无法读取门店商品资料' })).toBeVisible();
+  await expect(page.getByText('当前门店暂无库存关联商品')).toHaveCount(0);
+  status = 200;
+  await page.getByRole('button', { name: '重试' }).click();
+  await expect(page.getByText('当前门店暂无库存关联商品')).toBeVisible();
+});
+
+test('search from page 2 resets to offset 0 and the old page response cannot win', async ({
+  page,
+}) => {
+  let releasePage2!: () => void;
+  const page2Gate = new Promise<void>((resolve) => (releasePage2 = resolve));
+  const many = Array.from({ length: 30 }, () => ({
+    ...product,
+    id: randomUUID(),
+    skuId: randomUUID(),
+    sku: { ...product.sku, id: randomUUID(), code: `SKU-${randomUUID().slice(0, 6)}` },
+  }));
+  await setup(page, {
+    listHandler: async (route, url) => {
+      const q = url.searchParams.get('q');
+      const offset = Number(url.searchParams.get('offset'));
+      if (q === '水浒') {
+        return route.fulfill({
+          json: {
+            offset: 0,
+            limit: 30,
+            hasMore: false,
+            products: [{ ...product, name: '搜索结果商品' }],
+          },
+        });
+      }
+      if (offset === 30) {
+        await page2Gate;
+        return route.fulfill({
+          json: {
+            offset: 30,
+            limit: 30,
+            hasMore: false,
+            products: [{ ...product, name: '第二页商品' }],
+          },
+        });
+      }
+      return route.fulfill({ json: { offset: 0, limit: 30, hasMore: true, products: many } });
+    },
+  });
+  await page.getByRole('button', { name: '下一页' }).click();
+  await page.getByPlaceholder('搜索商品名称、ISBN 或编码').fill('水浒');
+  await page.getByPlaceholder('搜索商品名称、ISBN 或编码').press('Enter');
+  await expect(page.getByText('搜索结果商品')).toBeVisible();
+  releasePage2();
+  await page.waitForTimeout(300);
+  await expect(page.getByText('第二页商品')).toHaveCount(0);
+  await expect(page.getByText('搜索结果商品')).toBeVisible();
 });

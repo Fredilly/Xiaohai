@@ -1175,3 +1175,72 @@ textarea {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+.catalog-workbench .product-type,
+.catalog-workbench .form-section {
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 10px;
+}
+.catalog-workbench .product-type {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+.catalog-workbench .product-type legend,
+.catalog-workbench .form-section h4 {
+  font-weight: 600;
+  color: #22352b;
+  padding: 0 4px;
+  margin: 0 0 6px;
+}
+.catalog-workbench .product-type label,
+.catalog-workbench .check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.catalog-workbench .form-section {
+  display: grid;
+  gap: 8px;
+}
+.catalog-workbench .optional-details {
+  border: 1px dashed var(--c-line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+.catalog-workbench .optional-details summary {
+  cursor: pointer;
+  color: #4a4740;
+  font-weight: 600;
+}
+.catalog-workbench .optional-details label {
+  display: block;
+  margin-top: 8px;
+}
+.catalog-workbench .drawer-footer {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 0;
+  background: #fff;
+  border-top: 1px solid var(--c-line);
+}
+.catalog-workbench .drawer-footer button[type='submit'],
+.catalog-workbench .drawer-footer button:last-child {
+  background: var(--c-forest);
+  border-color: var(--c-forest);
+  color: #fff;
+}
+@media (max-width: 640px) {
+  .catalog-workbench .metric-row {
+    grid-template-columns: 1fr;
+  }
+  .catalog-editor-dialog {
+    padding: 16px;
+  }
+}
