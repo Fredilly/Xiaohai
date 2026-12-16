@@ -230,3 +230,62 @@ test('switching store clears old inventory; failure and retry are distinct', asy
   await expect(page.getByText(/可用库存：0/)).toBeVisible();
   await expect(page.getByText('旧库存书')).toHaveCount(0);
 });
+
+test('inactive-only authorization cannot start Meiping preflight', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'session'));
+  let preflightCalls = 0;
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/staff/me') {
+      return route.fulfill({
+        json: {
+          staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
+          permissions: ['inventory.receive', 'stores.read'],
+          dataScopes: [{ type: 'STORE', id: ids.inactive }],
+        },
+      });
+    }
+    if (path === '/api/v1/staff/stores') {
+      return route.fulfill({
+        json: { stores: [store(ids.inactive, 'OLD', 'TESTUAT 旧店', 'INACTIVE')] },
+      });
+    }
+    if (route.request().method() === 'POST') preflightCalls += 1;
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/#/meiping');
+  const selector = page.getByLabel('授权门店', { exact: true });
+  await expect(selector).toBeEnabled();
+  await expect(selector).toHaveValue('');
+  await expect(selector.locator('option')).toHaveCount(1);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'test.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from('synthetic fixture'),
+  });
+  await expect(page.getByRole('button', { name: '开始只读预检查' })).toBeDisabled();
+  expect(preflightCalls).toBe(0);
+});
+
+test('rental and fulfillment failures are explicit and retryable', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'session'));
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/staff/me') {
+      return route.fulfill({
+        json: {
+          staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
+          permissions: ['rental.read', 'fulfillment.read'],
+          dataScopes: [{ type: 'GLOBAL', id: null }],
+        },
+      });
+    }
+    return route.fulfill({ status: 500, json: { error: { code: 'INTERNAL_ERROR' } } });
+  });
+  await page.goto('/#/rental');
+  await expect(page.getByText('租借记录加载失败。')).toBeVisible();
+  await expect(page.getByText('当前范围没有租借记录。')).toHaveCount(0);
+  await page.getByRole('button', { name: '自提 / 配送' }).click();
+  await expect(page.getByText('履约记录加载失败。')).toBeVisible();
+  await expect(page.getByText('当前范围没有履约记录。')).toHaveCount(0);
+});

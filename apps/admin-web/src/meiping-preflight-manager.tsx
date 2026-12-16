@@ -108,6 +108,7 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
   const canImportExecute = permissions.has('meiping.import.execute');
   const [stores, setStores] = useState<Awaited<ReturnType<typeof loadHqStores>> | null>(null);
   const [storeId, setStoreId] = useState('');
+  const [historyStoreId, setHistoryStoreId] = useState('');
   const [file, setFile] = useState<(File & { readonly name: string }) | null>(null);
   const [report, setReport] = useState<MeipingPreflightReport | null>(null);
   const [reportStoreId, setReportStoreId] = useState<string | null>(null);
@@ -122,13 +123,27 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
     if (!canReadStores) return;
     let cancelled = false;
     setLoadingStores(true);
+    setStores(null);
+    setReport(null);
+    setReportStoreId(null);
+    setReportFile(null);
     void loadHqStores(token)
       .then((result) => {
         if (cancelled) return;
         setStores(result);
-        if (result.stores.length === 1) {
-          setStoreId((current) => current || result.stores[0]!.id);
-        }
+        const activeStores = result.stores.filter((store) => store.operationalStatus === 'ACTIVE');
+        setStoreId((current) =>
+          activeStores.some((store) => store.id === current)
+            ? current
+            : activeStores.length === 1
+              ? activeStores[0]!.id
+              : '',
+        );
+        setHistoryStoreId((current) =>
+          result.stores.some((store) => store.id === current && store.operationalStatus === 'INACTIVE')
+            ? current
+            : '',
+        );
       })
       .catch((error: unknown) => {
         if (!cancelled) setStatus(error instanceof Error ? error.message : 'STORE_LOAD_FAILED');
@@ -143,7 +158,11 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
 
   const reportRows = report ? filterMeipingRows(report.rows, filter) : [];
   const issueKinds = report ? issueSummary(report.rows) : [];
-  const selectedStore = stores?.stores.find((store) => store.id === storeId);
+  const activeStores = stores?.stores.filter((store) => store.operationalStatus === 'ACTIVE') ?? [];
+  const selectedStore = activeStores.find((store) => store.id === storeId);
+  const historicalStore = stores?.stores.find(
+    (store) => store.id === historyStoreId && store.operationalStatus === 'INACTIVE',
+  );
   const reportIsCurrent = isReportCurrent(reportStoreId, reportFile, storeId, file);
 
   if (!canPreflight && !canReadReview) {
@@ -191,7 +210,7 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
   }
 
   async function submit() {
-    if (!canPreflight || !storeId || !file) {
+    if (!canPreflight || loadingStores || !selectedStore || !file) {
       setStatus('请先选择授权门店和 Excel 文件。');
       return;
     }
@@ -225,7 +244,7 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
   }
 
   async function downloadCsv() {
-    if (!canPreflight || !file || !storeId || !reportIsCurrent) return;
+    if (!canPreflight || loadingStores || !file || !selectedStore || !reportIsCurrent) return;
     setBusy(true);
     try {
       const csv = await downloadMeipingExceptions(token, storeId, file);
@@ -265,6 +284,7 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
               disabled={loadingStores || busy}
               onChange={(event) => {
                 setStoreId(event.target.value);
+                setHistoryStoreId('');
                 setReport(null);
                 setReportStoreId(null);
                 setReportFile(null);
@@ -273,13 +293,11 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
               }}
             >
               <option value="">{loadingStores ? '门店加载中…' : '请选择门店'}</option>
-              {stores?.stores
-                .filter((store) => store.operationalStatus === 'ACTIVE')
-                .map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.name}（{store.code}）
-                  </option>
-                ))}
+              {activeStores.map((store) => (
+                <option key={store.id} value={store.id}>
+                  {store.name}（{store.code}）
+                </option>
+              ))}
             </select>
           </label>
           {canPreflight && (
@@ -301,12 +319,12 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
           </span>
           {canPreflight && (
             <div className="button-row">
-              <button disabled={busy || !file || !storeId} onClick={() => void submit()}>
+              <button disabled={busy || loadingStores || !file || !selectedStore} onClick={() => void submit()}>
                 {busy ? '处理中…' : '开始只读预检查'}
               </button>
               <button
                 className="secondary"
-                disabled={busy || !reportIsCurrent}
+                disabled={busy || loadingStores || !selectedStore || !reportIsCurrent}
                 onClick={() => void downloadCsv()}
               >
                 下载问题明细 CSV
@@ -321,17 +339,32 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
         )}
       </div>
 
+      {canReadReview && stores?.stores.some((store) => store.operationalStatus === 'INACTIVE') && (
+        <label>
+          停用门店历史审核查询
+          <select value={historyStoreId} onChange={(event) => setHistoryStoreId(event.target.value)}>
+            <option value="">不查看停用门店</option>
+            {stores.stores
+              .filter((store) => store.operationalStatus === 'INACTIVE')
+              .map((store) => (
+                <option key={store.id} value={store.id}>
+                  {store.name}（已停用）
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       {!reportIsCurrent && (
         <MeipingReviewResumePanel
-          key={storeId}
+          key={historicalStore?.id ?? storeId}
           token={token}
-          storeId={storeId}
+          storeId={historicalStore?.id ?? selectedStore?.id ?? ''}
           canReadReview={canReadReview}
-          canEditReview={canEditReview}
-          canVerifyCorrection={canVerifyCorrection}
-          canImportPreview={canImportPreview}
-          canImportApprove={canImportApprove}
-          canImportExecute={canImportExecute}
+          canEditReview={!historicalStore && canEditReview}
+          canVerifyCorrection={!historicalStore && canVerifyCorrection}
+          canImportPreview={!historicalStore && canImportPreview}
+          canImportApprove={!historicalStore && canImportApprove}
+          canImportExecute={!historicalStore && canImportExecute}
         />
       )}
       {!report ? (

@@ -258,8 +258,24 @@ export function HqOperationsManager({
           />
         </>
       )}
-      {mode === 'rental' && <RentalView rentals={rentals} />}
-      {mode === 'fulfillment' && <FulfillmentView fulfillment={fulfillment} />}
+      {mode === 'rental' &&
+        (sectionErrors.rental ? (
+          <p role="alert">
+            租借记录加载失败。
+            <button onClick={() => setRefreshKey((value) => value + 1)}>重试</button>
+          </p>
+        ) : (
+          <RentalView rentals={rentals} />
+        ))}
+      {mode === 'fulfillment' &&
+        (sectionErrors.fulfillment ? (
+          <p role="alert">
+            履约记录加载失败。
+            <button onClick={() => setRefreshKey((value) => value + 1)}>重试</button>
+          </p>
+        ) : (
+          <FulfillmentView fulfillment={fulfillment} />
+        ))}
     </>
   );
 }
