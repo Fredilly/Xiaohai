@@ -134,16 +134,14 @@ export function HqOperationsManager({
         if (inventoryResult) setInventory(inventoryResult);
         if (selectedStoreId) {
           await Promise.all([
-            attempt('alerts', () => loadHqInventoryAlerts(token, selectedStoreId)).then(
+            attempt('alerts', () => loadHqInventoryAlerts(token, selectedStoreId)).then((value) => {
+              if (!cancelled && value) setAlerts(value);
+            }),
+            attempt('transactions', () => loadHqInventoryTransactions(token, selectedStoreId)).then(
               (value) => {
-                if (!cancelled && value) setAlerts(value);
+                if (!cancelled && value) setTransactions(value);
               },
             ),
-            attempt('transactions', () =>
-              loadHqInventoryTransactions(token, selectedStoreId),
-            ).then((value) => {
-              if (!cancelled && value) setTransactions(value);
-            }),
           ]);
         }
         if (canReadSuppliers) {

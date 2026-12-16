@@ -499,13 +499,11 @@ function HqStoreCatalogSession({ token }: { token: string }) {
             setItems([]);
           }}
         >
-          {stores
-            .filter((store) => store.operationalStatus === 'ACTIVE')
-            .map((store) => (
-              <option key={store.id} value={store.id}>
-                {store.name}
-              </option>
-            ))}
+          {stores.map((store) => (
+            <option key={store.id} value={store.id}>
+              {store.name}
+            </option>
+          ))}
         </select>
       </label>
       {status && <p role="status">{status}</p>}
