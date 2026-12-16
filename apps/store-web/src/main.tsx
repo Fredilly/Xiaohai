@@ -163,11 +163,13 @@ function Shell({
                 onChange={(event) => chooseStore(event.target.value)}
               >
                 {!stores.length && <option value="">无可用门店</option>}
-                {stores.map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.name} · {store.city}
-                  </option>
-                ))}
+                {stores
+                  .filter((store) => store.operationalStatus === 'ACTIVE')
+                  .map((store) => (
+                    <option key={store.id} value={store.id}>
+                      {store.name} · {store.city}
+                    </option>
+                  ))}
               </select>
             </label>
             <div className="identity">
@@ -312,7 +314,7 @@ function App() {
         setAuthError(true);
       })
       .finally(() => {
-        if (!cancelled) setChecking(false);
+        if (!cancelled && sessionStorage.getItem(tokenKey) === token) setChecking(false);
       });
     return () => {
       cancelled = true;

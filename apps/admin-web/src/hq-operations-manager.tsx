@@ -73,6 +73,7 @@ export function HqOperationsManager({
   const [rentals, setRentals] = useState<RentalsResult | null>(null);
   const [fulfillment, setFulfillment] = useState<FulfillmentResult | null>(null);
   const [status, setStatus] = useState('');
+  const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -100,51 +101,73 @@ export function HqOperationsManager({
     let cancelled = false;
     setLoading(true);
     setStatus('');
+    // A new store/refresh must never leave the previous scope's data visible.
+    setInventory(null);
+    setAlerts(null);
+    setTransactions(null);
+    setSuppliers(null);
+    setRentals(null);
+    setFulfillment(null);
+    setSectionErrors({});
+
+    async function attempt<T>(key: string, run: () => Promise<T>): Promise<T | null> {
+      try {
+        return await run();
+      } catch (error) {
+        if (!cancelled) {
+          setSectionErrors((current) => ({
+            ...current,
+            [key]: error instanceof Error ? error.message : 'LOAD_FAILED',
+          }));
+        }
+        return null;
+      }
+    }
 
     async function load() {
       if (mode === 'stores') return;
       if (mode === 'inventory') {
-        const inventoryResult = await loadHqInventory(token, selectedStoreId || undefined);
+        const inventoryResult = await attempt('inventory', () =>
+          loadHqInventory(token, selectedStoreId || undefined),
+        );
         if (cancelled) return;
-        setInventory(inventoryResult);
+        if (inventoryResult) setInventory(inventoryResult);
         if (selectedStoreId) {
-          const [alertsResult, transactionsResult] = await Promise.all([
-            loadHqInventoryAlerts(token, selectedStoreId),
-            loadHqInventoryTransactions(token, selectedStoreId),
+          await Promise.all([
+            attempt('alerts', () => loadHqInventoryAlerts(token, selectedStoreId)).then(
+              (value) => {
+                if (!cancelled && value) setAlerts(value);
+              },
+            ),
+            attempt('transactions', () =>
+              loadHqInventoryTransactions(token, selectedStoreId),
+            ).then((value) => {
+              if (!cancelled && value) setTransactions(value);
+            }),
           ]);
-          if (!cancelled) {
-            setAlerts(alertsResult);
-            setTransactions(transactionsResult);
-          }
-        } else {
-          setAlerts(null);
-          setTransactions(null);
         }
         if (canReadSuppliers) {
-          const suppliersResult = await loadHqSuppliers(token);
-          if (!cancelled) setSuppliers(suppliersResult);
-        } else {
-          setSuppliers(null);
+          const suppliersResult = await attempt('suppliers', () => loadHqSuppliers(token));
+          if (!cancelled && suppliersResult) setSuppliers(suppliersResult);
         }
         return;
       }
       if (mode === 'rental') {
-        const result = await loadHqRentals(token, selectedStoreId || undefined);
-        if (!cancelled) setRentals(result);
+        const result = await attempt('rental', () =>
+          loadHqRentals(token, selectedStoreId || undefined),
+        );
+        if (!cancelled && result) setRentals(result);
         return;
       }
-      const result = await loadHqFulfillment(token, selectedStoreId || undefined);
-      if (!cancelled) setFulfillment(result);
+      const result = await attempt('fulfillment', () =>
+        loadHqFulfillment(token, selectedStoreId || undefined),
+      );
+      if (!cancelled && result) setFulfillment(result);
     }
 
-    void load()
-      .catch((error: unknown) => {
-        if (!cancelled)
-          setStatus(error instanceof Error ? error.message : 'HQ_OPERATIONS_LOAD_FAILED');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    void load().finally(() => {
+      if (!cancelled) setLoading(false);
+    });
 
     return () => {
       cancelled = true;
@@ -216,7 +239,8 @@ export function HqOperationsManager({
             suppliers={suppliers}
             selectedStoreId={selectedStoreId}
             canReadSuppliers={canReadSuppliers}
-            loadFailed={!loading && inventory === null && Boolean(status)}
+            loadFailed={!loading && inventory === null && Boolean(sectionErrors.inventory)}
+            errors={sectionErrors}
             onRetry={() => setRefreshKey((value) => value + 1)}
           />
           <HqInventoryWorkflows
@@ -289,6 +313,7 @@ function InventoryView({
   selectedStoreId,
   canReadSuppliers,
   loadFailed,
+  errors,
   onRetry,
 }: {
   inventory: InventoryResult | null;
@@ -298,6 +323,7 @@ function InventoryView({
   selectedStoreId: string;
   canReadSuppliers: boolean;
   loadFailed: boolean;
+  errors: Record<string, string>;
   onRetry: () => void;
 }) {
   const available = inventory?.items.reduce((sum, item) => sum + item.available, 0) ?? 0;
@@ -353,8 +379,22 @@ function InventoryView({
       {selectedStoreId && (
         <section className="panel">
           <h3>门店预警与库存流水</h3>
-          <p>低库存 / 缺货：{alerts?.alerts.length ?? 0}</p>
-          <p>最近库存流水：{transactions?.transactions.length ?? 0}</p>
+          {errors.alerts && <p className="form-error">预警加载失败：{errors.alerts}</p>}
+          {errors.transactions && (
+            <p className="form-error">库存流水加载失败：{errors.transactions}</p>
+          )}
+          <p>
+            低库存 / 缺货：
+            {alerts === null ? (errors.alerts ? '加载失败' : '加载中…') : alerts.alerts.length}
+          </p>
+          <p>
+            最近库存流水：
+            {transactions === null
+              ? errors.transactions
+                ? '加载失败'
+                : '加载中…'
+              : transactions.transactions.length}
+          </p>
         </section>
       )}
       <section className="panel">

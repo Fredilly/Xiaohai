@@ -291,7 +291,7 @@ function App() {
         setAuthError(true);
       })
       .finally(() => {
-        if (!cancelled) setChecking(false);
+        if (!cancelled && sessionStorage.getItem(tokenKey) === token) setChecking(false);
       });
     return () => {
       cancelled = true;

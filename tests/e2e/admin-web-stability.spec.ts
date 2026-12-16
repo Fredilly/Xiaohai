@@ -31,7 +31,10 @@ test('a 401 ends the session once and returns to the existing login flow', async
   await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/staff/me') {
-      return route.fulfill({ status: 401, json: { error: { code: 'STAFF_AUTHENTICATION_REQUIRED' } } });
+      return route.fulfill({
+        status: 401,
+        json: { error: { code: 'STAFF_AUTHENTICATION_REQUIRED' } },
+      });
     }
     return route.fulfill({ status: 404, json: {} });
   });
@@ -48,7 +51,10 @@ test('a late 401 from an old request cannot clear a newer session', async ({ pag
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/v1/staff/me') {
       await gate;
-      return route.fulfill({ status: 401, json: { error: { code: 'STAFF_AUTHENTICATION_REQUIRED' } } });
+      return route.fulfill({
+        status: 401,
+        json: { error: { code: 'STAFF_AUTHENTICATION_REQUIRED' } },
+      });
     }
     return route.fulfill({ status: 404, json: {} });
   });
@@ -68,7 +74,7 @@ test('inventory failure is shown as unavailable, not as a real zero', async ({ p
       return route.fulfill({
         json: {
           staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
-          permissions: ['inventory.read'],
+          permissions: ['inventory.read', 'stores.read'],
           dataScopes: [{ type: 'GLOBAL', id: null }],
         },
       });
@@ -91,6 +97,7 @@ test('inventory failure is shown as unavailable, not as a real zero', async ({ p
   await page.goto('/#/inventory');
   await expect(page.getByText(/库存加载失败/)).toBeVisible();
   await expect(page.getByText(/可用库存：0/)).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /东门店/ })).toHaveCount(1);
   await expect(page.getByRole('option', { name: /TESTUAT 旧店/ })).toHaveCount(0);
 });
 
@@ -102,7 +109,7 @@ test('a successful empty inventory still shows a real zero', async ({ page }) =>
       return route.fulfill({
         json: {
           staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
-          permissions: ['inventory.read'],
+          permissions: ['inventory.read', 'stores.read'],
           dataScopes: [{ type: 'GLOBAL', id: null }],
         },
       });
@@ -119,4 +126,107 @@ test('a successful empty inventory still shows a real zero', async ({ page }) =>
   });
   await page.goto('/#/inventory');
   await expect(page.getByText(/可用库存：0/)).toBeVisible();
+});
+
+test('after a 401 the operator signs in again and queries normally', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'expired'));
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    const auth = route.request().headers()['authorization'];
+    if (path === '/api/v1/staff/me') {
+      return auth === 'Bearer expired'
+        ? route.fulfill({ status: 401, json: { error: { code: 'STAFF_AUTHENTICATION_REQUIRED' } } })
+        : route.fulfill({
+            json: {
+              staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
+              permissions: ['inventory.read', 'stores.read'],
+              dataScopes: [{ type: 'GLOBAL', id: null }],
+            },
+          });
+    }
+    if (path === '/api/v1/staff/auth/login' && method === 'POST') {
+      return route.fulfill({
+        json: {
+          staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
+          session: { token: 'fresh', expiresAt: '2026-12-17T00:00:00.000Z' },
+        },
+      });
+    }
+    if (path === '/api/v1/staff/stores') {
+      return route.fulfill({ json: { stores: [store(ids.active, 'EAST', '东门店', 'ACTIVE')] } });
+    }
+    if (path === '/api/v1/staff/inventory') return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/#/dashboard');
+  await expect(page.getByRole('heading', { name: '总部运营后台' })).toBeVisible();
+  await page.getByLabel('登录账号').fill('hq@example.com');
+  await page.getByLabel('密码').fill('secret-password');
+  await page.getByRole('button', { name: '登录后台' }).click();
+  await expect(page.getByRole('button', { name: '退出' })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('staff_session_token'))).toBe('fresh');
+});
+
+test('switching store clears old inventory; failure and retry are distinct', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'session'));
+  const inactiveCalls: Record<string, number> = {};
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/staff/me') {
+      return route.fulfill({
+        json: {
+          staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
+          permissions: ['inventory.read', 'stores.read'],
+          dataScopes: [{ type: 'GLOBAL', id: null }],
+        },
+      });
+    }
+    if (path === '/api/v1/staff/stores') {
+      return route.fulfill({
+        json: {
+          stores: [
+            store(ids.active, 'EAST', '东门店', 'ACTIVE'),
+            store(ids.inactive, 'SOUTH', '南门店', 'ACTIVE'),
+          ],
+        },
+      });
+    }
+    if (path === '/api/v1/staff/inventory') {
+      const scoped = new URL(route.request().url()).searchParams.get('storeId');
+      if (!scoped) {
+        return route.fulfill({
+          json: {
+            items: [
+              {
+                storeId: ids.active,
+                skuId: '77777777-7777-4777-8777-777777777777',
+                skuName: '旧库存书',
+                skuCode: 'OLD-1',
+                onHand: 3,
+                reserved: 0,
+                rentalReserved: 0,
+                available: 3,
+                version: 1,
+              },
+            ],
+          },
+        });
+      }
+      inactiveCalls[scoped] = (inactiveCalls[scoped] ?? 0) + 1;
+      if (inactiveCalls[scoped] === 1) {
+        return route.fulfill({ status: 500, json: { error: { code: 'INTERNAL_ERROR' } } });
+      }
+      return route.fulfill({ json: { items: [] } });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/#/inventory');
+  await expect(page.getByText('旧库存书')).toBeVisible();
+  await page.getByLabel('门店筛选').selectOption(ids.inactive);
+  await expect(page.getByText(/库存加载失败/)).toBeVisible();
+  await expect(page.getByText('旧库存书')).toHaveCount(0);
+  await page.getByRole('button', { name: '重试' }).click();
+  await expect(page.getByText(/可用库存：0/)).toBeVisible();
+  await expect(page.getByText('旧库存书')).toHaveCount(0);
 });

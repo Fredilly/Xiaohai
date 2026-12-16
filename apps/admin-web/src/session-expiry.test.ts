@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { expireSessionIfCurrent, installSessionExpiryInterceptor, requestBearerToken } from './session-expiry';
+import {
+  expireSessionIfCurrent,
+  installSessionExpiryInterceptor,
+  requestBearerToken,
+} from './session-expiry';
 
 const tokenKey = 'staff_session_token';
 
@@ -38,10 +42,7 @@ describe('session expiry interceptor', () => {
   it('does not fire for non-401 responses and does not clear a newer login', async () => {
     const storage = memoryStorage({ [tokenKey]: 'current' });
     const expired = vi.fn();
-    const responses = [
-      { status: 200 } as Response,
-      { status: 401 } as Response,
-    ];
+    const responses = [{ status: 200 } as Response, { status: 401 } as Response];
     const fetchImpl = vi.fn(() => Promise.resolve(responses.shift()!));
     const target = { fetch: fetchImpl as unknown as typeof fetch };
     const uninstall = installSessionExpiryInterceptor({
@@ -60,5 +61,19 @@ describe('session expiry interceptor', () => {
     expect(storage.getItem(tokenKey)).toBe('relogin');
     expect(expired).not.toHaveBeenCalled();
     uninstall();
+  });
+
+  it('ignores a 401 from a non-API request', async () => {
+    const storage = memoryStorage({ [tokenKey]: 'current' });
+    const expired = vi.fn();
+    const target = {
+      fetch: vi.fn(() => Promise.resolve({ status: 401 } as Response)) as unknown as typeof fetch,
+    };
+    installSessionExpiryInterceptor({ storage, onExpired: expired, tokenKey, target });
+    await target.fetch('https://example.invalid/image.png', {
+      headers: { authorization: 'Bearer current' },
+    });
+    expect(storage.getItem(tokenKey)).toBe('current');
+    expect(expired).not.toHaveBeenCalled();
   });
 });

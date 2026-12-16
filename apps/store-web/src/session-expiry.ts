@@ -34,6 +34,16 @@ export function expireSessionIfCurrent(
   return true;
 }
 
+/** Default scope: only requests to this API's /api/ paths may end a session. */
+export function isApiRequest(input: RequestInfo | URL): boolean {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  try {
+    return new URL(raw, 'http://local.invalid').pathname.startsWith('/api/');
+  } catch {
+    return false;
+  }
+}
+
 /** Installs one fetch-level 401 handler; returns an uninstall function. */
 export function installSessionExpiryInterceptor(options: {
   storage: StorageLike;
@@ -41,13 +51,14 @@ export function installSessionExpiryInterceptor(options: {
   tokenKey?: string;
   fetchImpl?: typeof fetch;
   target?: { fetch: typeof fetch };
+  isSessionRequest?: (input: RequestInfo | URL) => boolean;
 }): () => void {
   const target = options.target ?? globalThis;
   const original = options.fetchImpl ?? target.fetch.bind(target);
   const wrapped: typeof fetch = async (input, init) => {
     const sentToken = requestBearerToken(init?.headers);
     const response = await original(input, init);
-    if (response.status === 401) {
+    if (response.status === 401 && (options.isSessionRequest ?? isApiRequest)(input)) {
       expireSessionIfCurrent(options.storage, sentToken, options.onExpired, options.tokenKey);
     }
     return response;

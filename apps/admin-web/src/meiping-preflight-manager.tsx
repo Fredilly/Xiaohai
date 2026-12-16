@@ -273,11 +273,13 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
               }}
             >
               <option value="">{loadingStores ? '门店加载中…' : '请选择门店'}</option>
-              {stores?.stores.map((store) => (
-                <option key={store.id} value={store.id}>
-                  {store.name}（{store.code}）
-                </option>
-              ))}
+              {stores?.stores
+                .filter((store) => store.operationalStatus === 'ACTIVE')
+                .map((store) => (
+                  <option key={store.id} value={store.id}>
+                    {store.name}（{store.code}）
+                  </option>
+                ))}
             </select>
           </label>
           {canPreflight && (
