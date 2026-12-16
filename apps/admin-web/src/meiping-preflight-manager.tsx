@@ -140,7 +140,9 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
               : '',
         );
         setHistoryStoreId((current) =>
-          result.stores.some((store) => store.id === current && store.operationalStatus === 'INACTIVE')
+          result.stores.some(
+            (store) => store.id === current && store.operationalStatus === 'INACTIVE',
+          )
             ? current
             : '',
         );

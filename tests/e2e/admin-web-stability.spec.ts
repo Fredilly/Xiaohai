@@ -254,7 +254,7 @@ test('inactive-only authorization cannot start Meiping preflight', async ({ page
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto('/#/meiping');
-  const selector = page.getByLabel('授权门店', { exact: true });
+  const selector = page.getByRole('combobox', { name: '授权门店', exact: true });
   await expect(selector).toBeEnabled();
   await expect(selector).toHaveValue('');
   await expect(selector.locator('option')).toHaveCount(1);
