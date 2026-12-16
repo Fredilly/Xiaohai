@@ -319,7 +319,10 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
           </span>
           {canPreflight && (
             <div className="button-row">
-              <button disabled={busy || loadingStores || !file || !selectedStore} onClick={() => void submit()}>
+              <button
+                disabled={busy || loadingStores || !file || !selectedStore}
+                onClick={() => void submit()}
+              >
                 {busy ? '处理中…' : '开始只读预检查'}
               </button>
               <button
@@ -342,7 +345,10 @@ export function MeipingPreflightManager({ token, me }: { token: string; me: Staf
       {canReadReview && stores?.stores.some((store) => store.operationalStatus === 'INACTIVE') && (
         <label>
           停用门店历史审核查询
-          <select value={historyStoreId} onChange={(event) => setHistoryStoreId(event.target.value)}>
+          <select
+            value={historyStoreId}
+            onChange={(event) => setHistoryStoreId(event.target.value)}
+          >
             <option value="">不查看停用门店</option>
             {stores.stores
               .filter((store) => store.operationalStatus === 'INACTIVE')
