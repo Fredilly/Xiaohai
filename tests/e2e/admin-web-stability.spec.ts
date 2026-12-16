@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 const ids = {
   staff: '11111111-1111-4111-8111-111111111111',
   region: '44444444-4444-4444-8444-444444444444',
+  session: '55555555-5555-4555-8555-555555555555',
   active: '22222222-2222-4222-8222-222222222222',
   inactive: '33333333-3333-4333-8333-333333333333',
 };
@@ -288,4 +289,92 @@ test('rental and fulfillment failures are explicit and retryable', async ({ page
   await page.getByRole('button', { name: '自提 / 配送' }).click();
   await expect(page.getByText('履约记录加载失败。')).toBeVisible();
   await expect(page.getByText('当前范围没有履约记录。')).toHaveCount(0);
+});
+const pageData = (storeId: string) => ({
+  sessionId: ids.session,
+  storeId,
+  sourceChecksum: 'a'.repeat(64),
+  status: 'DRAFT',
+  approved: false,
+  catalogOrInventoryWritten: false,
+  totalRows: 1,
+  offset: 0,
+  limit: 25,
+  items: [],
+});
+
+test('inactive store history is read-only even for an active-store editor', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'session'));
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === '/api/v1/staff/me') {
+      return route.fulfill({
+        json: {
+          staff: { id: ids.staff, loginIdentifier: 'hq@example.com' },
+          permissions: [
+            'inventory.receive',
+            'inventory.stocktake',
+            'stores.read',
+            'meiping.import.preview',
+          ],
+          dataScopes: [{ type: 'GLOBAL', id: null }],
+        },
+      });
+    }
+    if (path === '/api/v1/staff/stores') {
+      return route.fulfill({
+        json: {
+          stores: [
+            store(ids.active, 'EAST', '东门店', 'ACTIVE'),
+            store(ids.inactive, 'OLD', 'TESTUAT 旧店', 'INACTIVE'),
+          ],
+        },
+      });
+    }
+    if (path === '/api/v1/staff/migrations/meiping/review-sessions') {
+      const storeId = url.searchParams.get('storeId') ?? '';
+      return route.fulfill({
+        json: {
+          storeId,
+          offset: 0,
+          limit: 20,
+          hasMore: false,
+          items: [
+            {
+              id: ids.session,
+              storeId,
+              status: 'DRAFT',
+              sourceChecksum: 'a'.repeat(64),
+              totalRows: 1,
+              savedDecisions: 0,
+              createdAt: '2026-12-15T00:00:00.000Z',
+              approved: false,
+              catalogOrInventoryWritten: false,
+            },
+          ],
+        },
+      });
+    }
+    if (path === `/api/v1/staff/migrations/meiping/review-sessions/${ids.session}`) {
+      return route.fulfill({ json: pageData(url.searchParams.get('storeId') ?? '') });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/#/meiping');
+  const operational = page.getByRole('combobox', { name: '授权门店', exact: true });
+  await operational.selectOption(ids.active);
+  await expect(operational.getByRole('option', { name: /TESTUAT 旧店/ })).toHaveCount(0);
+  const history = page.getByLabel('停用门店历史审核查询');
+  await expect(history).toBeVisible();
+  const historyRequest = page.waitForRequest(
+    (request) =>
+      request.url().includes('/review-sessions?') && request.url().includes(ids.inactive),
+  );
+  await history.selectOption(ids.inactive);
+  await historyRequest;
+  await page.getByRole('button', { name: '继续审核' }).click();
+  await expect(page.getByText(/继续审核只读取已保存的草稿/)).toBeVisible();
+  await expect(page.getByRole('button', { name: '载入已有批次' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '记录独立最终批准' })).toHaveCount(0);
 });

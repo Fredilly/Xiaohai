@@ -118,3 +118,69 @@ test('inactive stores are excluded from the operational store picker', async ({ 
   await expect(picker.getByRole('option', { name: /东门店/ })).toHaveCount(1);
   await expect(picker.getByRole('option', { name: /南门店/ })).toHaveCount(1);
 });
+test('a 401 from an already signed-in inventory request returns to sign-in once and reloads after login', async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'expired'));
+  let inventoryCalls = 0;
+  const inventoryAuth: string[] = [];
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    const auth = route.request().headers()['authorization'] ?? '';
+    if (path === '/api/v1/staff/me') {
+      return route.fulfill({ json: me(ids.east) });
+    }
+    if (path === '/api/v1/staff/auth/login' && method === 'POST') {
+      return route.fulfill({
+        json: {
+          staff: { id: ids.staff, loginIdentifier: 'store@example.com' },
+          session: { token: 'fresh', expiresAt: '2026-12-17T00:00:00.000Z' },
+        },
+      });
+    }
+    if (path === '/api/v1/staff/stores') {
+      return route.fulfill({ json: { stores: [store(ids.east, 'EAST', '东门店', 'ACTIVE')] } });
+    }
+    if (path === '/api/v1/staff/inventory') {
+      inventoryCalls += 1;
+      inventoryAuth.push(auth);
+      if (inventoryCalls === 1) {
+        return route.fulfill({
+          status: 401,
+          json: { error: { code: 'STAFF_AUTHENTICATION_REQUIRED' } },
+        });
+      }
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              storeId: ids.east,
+              skuId: '77777777-7777-4777-8777-777777777777',
+              skuName: '可售图书',
+              skuCode: 'OK-1',
+              onHand: 2,
+              reserved: 0,
+              rentalReserved: 0,
+              available: 2,
+              version: 1,
+            },
+          ],
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto(STORE_URL);
+  await expect(page.getByRole('heading', { name: '胖竹门店工作台' })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('staff_session_token'))).toBeNull();
+  await page.getByLabel('登录账号').fill('store@example.com');
+  await page.getByLabel('密码').fill('secret-password');
+  await page.getByRole('button', { name: '进入工作台' }).click();
+  await expect(page.getByRole('button', { name: '退出', exact: true })).toBeVisible();
+  expect(inventoryAuth[0]).toBe('Bearer expired');
+  await page.getByRole('button', { name: '库存', exact: true }).click();
+  await expect(page.getByText('可售图书')).toBeVisible();
+  expect(inventoryAuth).toContain('Bearer fresh');
+  expect(await page.evaluate(() => sessionStorage.getItem('staff_session_token'))).toBe('fresh');
+});
