@@ -182,10 +182,20 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
   if (state === 'unauthorized')
     return <section className="panel">登录状态已失效，请重新登录。</section>;
   return (
-    <section className="panel">
+    <section className="panel catalog-workbench">
       <h2>图书与商品</h2>
       <div className="section-toolbar">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索商品" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              setOffset(0);
+              void load();
+            }
+          }}
+          placeholder="搜索商品名称、ISBN 或编码"
+        />
         <button
           onClick={() => {
             setOffset(0);
@@ -234,9 +244,12 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
                   <td>{p.sku.code}</td>
                   <td>{money(p.sku.priceMinor)}</td>
                   <td>
-                    <span className="badge">
-                      {displayStatus(p.status)} · {p.sku.availableForSale ? '可售' : '停售'}
-                    </span>
+                    <div className="status-pair">
+                      <span className="badge">展示：{displayStatus(p.status)}</span>
+                      <span className={`badge${p.sku.availableForSale ? '' : ' badge-muted'}`}>
+                        销售：{p.sku.availableForSale ? '可售' : '不可售'}
+                      </span>
+                    </div>
                   </td>
                   <td>
                     <button onClick={() => setEditing(p)}>编辑</button>
@@ -1145,7 +1158,7 @@ function ProductForm({
         </div>
       )}
       <label>
-        状态
+        展示状态
         <select
           value={v.status}
           disabled={!editingExisting || saving}
@@ -1213,13 +1226,24 @@ function ProductForm({
             图书编码（ISBN / 可扫描条码）
             <input
               required
+              autoFocus={!editingExisting && !v.book?.isbn}
+              inputMode="text"
               value={v.book?.isbn ?? ''}
               disabled={saving}
               onChange={(e) => updateBook('isbn', e.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
+                }
+              }}
               onBlur={() => {
                 if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
               }}
             />
+            <small className="isbn-hint">
+              可直接扫描条码（扫码枪等同键盘输入并回车），也可手动输入 ISBN。
+            </small>
             {lookupPolicy.canLookUp && (
               <button
                 type="button"
@@ -1231,13 +1255,16 @@ function ProductForm({
             )}
             {lookupStatus && <small role="status">{lookupStatus}</small>}
             {existingProductId && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void onOpenExisting(existingProductId)}
-              >
-                查看或编辑已有图书
-              </button>
+              <>
+                <small role="alert">该 ISBN 已有商品，请使用已有商品，不要重复创建。</small>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void onOpenExisting(existingProductId)}
+                >
+                  查看或编辑已有图书（不会自动合并）
+                </button>
+              </>
             )}
           </label>
           <label>
@@ -1276,6 +1303,7 @@ function ProductForm({
           }}
         />
       </label>
+      <p className="isbn-hint">库存数量只能在库存页面管理，本页不会修改库存。</p>
       <label>
         SKU 参考价（人民币元，不覆盖门店售价）
         <input
@@ -1301,10 +1329,10 @@ function ProductForm({
             setV({ ...v, sku: { ...v.sku, availableForSale: e.target.checked } });
           }}
         />
-        可售
+        可售标志（不改变支付/交易开关）
       </label>
       <label>
-        SKU 状态
+        SKU 状态（销售可用性）
         <select
           value={v.sku.status}
           disabled={saving}
