@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { activeDestinationStores } from './store-selection';
 import type { StaffMeResponse } from '@xiaohai/contracts';
 import type {
   GoodsReceipt,
@@ -248,7 +249,7 @@ export function HqInventoryWorkflows({
   }
 
   const activeSuppliers = suppliers.filter((supplier) => supplier.status === 'ACTIVE');
-  const destinationStores = stores.filter((store) => store.id !== storeId);
+  const destinationStores = activeDestinationStores(stores, storeId);
 
   return (
     <section className="panel">

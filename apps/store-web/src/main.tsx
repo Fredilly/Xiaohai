@@ -17,6 +17,8 @@ import { DashboardPanel } from './dashboard-panel';
 import { MeipingReviewPanel } from './meiping-review-panel';
 import { RouteAccessNotice } from './route-access-notice';
 
+import { installSessionExpiryInterceptor } from './session-expiry';
+
 const tokenKey = 'staff_session_token';
 const selectedStoreKey = 'staff_selected_store_id';
 
@@ -80,7 +82,7 @@ function Shell({
 }) {
   const [active, setActive] = useState(window.location.hash.replace('#/', '') || 'dashboard');
   const [stores, setStores] = useState<StaffStore[]>([]);
-  const [storeId, setStoreId] = useState(() => sessionStorage.getItem(selectedStoreKey) ?? '');
+  const [storeId, setStoreId] = useState('');
   const [storeStatus, setStoreStatus] = useState('正在加载授权门店…');
 
   useEffect(() => {
@@ -93,19 +95,20 @@ function Shell({
     let activeRequest = true;
     void loadStaffStores(token)
       .then((result) => {
-        if (!activeRequest) return;
-        setStores(result.stores);
+        if (!activeRequest || sessionStorage.getItem(tokenKey) !== token) return;
+        const activeStores = result.stores.filter((store) => store.operationalStatus === 'ACTIVE');
+        setStores(activeStores);
         const saved = sessionStorage.getItem(selectedStoreKey) ?? '';
-        const next = result.stores.some((store) => store.id === saved)
+        const next = activeStores.some((store) => store.id === saved)
           ? saved
-          : (result.stores[0]?.id ?? '');
+          : (activeStores[0]?.id ?? '');
         setStoreId(next);
         if (next) sessionStorage.setItem(selectedStoreKey, next);
         else sessionStorage.removeItem(selectedStoreKey);
-        setStoreStatus(result.stores.length ? '' : '当前账号没有可访问门店');
+        setStoreStatus(activeStores.length ? '' : '当前账号没有可访问门店');
       })
       .catch((error: unknown) => {
-        if (!activeRequest) return;
+        if (!activeRequest || sessionStorage.getItem(tokenKey) !== token) return;
         setStores([]);
         setStoreId('');
         sessionStorage.removeItem(selectedStoreKey);
@@ -121,6 +124,7 @@ function Shell({
   const currentStore = stores.find((store) => store.id === storeId) ?? null;
 
   const chooseStore = (nextStoreId: string) => {
+    if (!stores.some((store) => store.id === nextStoreId)) return;
     setStoreId(nextStoreId);
     sessionStorage.setItem(selectedStoreKey, nextStoreId);
   };
@@ -161,11 +165,13 @@ function Shell({
                 onChange={(event) => chooseStore(event.target.value)}
               >
                 {!stores.length && <option value="">无可用门店</option>}
-                {stores.map((store) => (
-                  <option key={store.id} value={store.id}>
-                    {store.name} · {store.city}
-                  </option>
-                ))}
+                {stores
+                  .filter((store) => store.operationalStatus === 'ACTIVE')
+                  .map((store) => (
+                    <option key={store.id} value={store.id}>
+                      {store.name} · {store.city}
+                    </option>
+                  ))}
               </select>
             </label>
             <div className="identity">
@@ -269,6 +275,19 @@ function App() {
   const [checking, setChecking] = useState(Boolean(token));
   const [authError, setAuthError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  useEffect(
+    () =>
+      installSessionExpiryInterceptor({
+        storage: sessionStorage,
+        onExpired: () => {
+          sessionStorage.removeItem(selectedStoreKey);
+          setToken(null);
+          setMe(null);
+          setAuthError(false);
+        },
+      }),
+    [],
+  );
   useEffect(() => {
     if (!token) {
       setChecking(false);
@@ -281,7 +300,7 @@ function App() {
     setAuthError(false);
     void getStaffMe(token)
       .then((result) => {
-        if (cancelled) return;
+        if (cancelled || sessionStorage.getItem(tokenKey) !== token) return;
         if (!result) {
           sessionStorage.removeItem(tokenKey);
           sessionStorage.removeItem(selectedStoreKey);
@@ -292,12 +311,12 @@ function App() {
         }
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || sessionStorage.getItem(tokenKey) !== token) return;
         setMe(null);
         setAuthError(true);
       })
       .finally(() => {
-        if (!cancelled) setChecking(false);
+        if (!cancelled && sessionStorage.getItem(tokenKey) === token) setChecking(false);
       });
     return () => {
       cancelled = true;
