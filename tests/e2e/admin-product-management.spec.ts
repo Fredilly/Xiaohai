@@ -397,3 +397,104 @@ test('search from page 2 resets to offset 0 and the old page response cannot win
   await expect(page.getByText('第二页商品')).toHaveCount(0);
   await expect(page.getByText('搜索结果商品')).toBeVisible();
 });
+
+test('a newly scanned ISBN is not suppressed by the previous in-flight lookup', async ({
+  page,
+}) => {
+  let releaseA!: () => void;
+  const gateA = new Promise<void>((resolve) => (releaseA = resolve));
+  await setup(page, {
+    lookupHandler: async (route) => {
+      const isbn = new URL(route.request().url()).searchParams.get('code') ?? '';
+      if (isbn === '9787554854488') {
+        await gateA;
+        return route.fulfill({
+          json: {
+            source: 'OPEN_LIBRARY',
+            existingProductId: null,
+            book: { title: 'A 书', author: 'A 作者', isbn, publisher: 'A 出版社', coverUrl: null },
+            suggestedPriceMinor: null,
+          },
+        });
+      }
+      return route.fulfill({
+        json: {
+          source: 'OPEN_LIBRARY',
+          existingProductId: null,
+          book: { title: 'B 书', author: 'B 作者', isbn, publisher: 'B 出版社', coverUrl: null },
+          suggestedPriceMinor: null,
+        },
+      });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  await isbn.fill('9787544222976');
+  await isbn.press('Enter');
+  await expect(page.getByLabel('图书名称')).toHaveValue('B 书');
+  releaseA();
+  await page.waitForTimeout(300);
+  await expect(page.getByLabel('图书名称')).toHaveValue('B 书');
+  await expect(page.getByLabel('作者')).toHaveValue('B 作者');
+});
+
+test('an explicitly cleared manual field stays cleared after a lookup', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await setup(page, {
+    lookupHandler: async (route) => {
+      await gate;
+      await route.fulfill({
+        json: {
+          source: 'OPEN_LIBRARY',
+          existingProductId: null,
+          book: {
+            title: '查询书名',
+            author: '查询作者',
+            isbn: '9787554854488',
+            publisher: '查询出版社',
+            coverUrl: null,
+          },
+          suggestedPriceMinor: null,
+        },
+      });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  await page.getByLabel('图书名称').fill('临时内容');
+  await page.getByLabel('图书名称').fill('');
+  release();
+  await expect(page.getByLabel('作者')).toHaveValue('查询作者');
+  await expect(page.getByLabel('图书名称')).toHaveValue('');
+});
+
+test('the lookup button retries after not-found while Enter stays deduped', async ({ page }) => {
+  let calls = 0;
+  await setup(page, {
+    lookupHandler: async (route) => {
+      calls += 1;
+      await route.fulfill({
+        json: {
+          source: 'NOT_FOUND',
+          existingProductId: null,
+          book: null,
+          suggestedPriceMinor: null,
+        },
+      });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await isbn.fill('9780000000019');
+  await isbn.press('Enter');
+  await expect(page.getByText(/未找到该编码/)).toBeVisible();
+  await page.getByRole('button', { name: '检索已有资料' }).click();
+  await expect.poll(() => calls).toBe(2);
+  await isbn.press('Enter');
+  await expect.poll(() => calls).toBe(2);
+});

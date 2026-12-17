@@ -1244,3 +1244,30 @@ textarea {
     padding: 16px;
   }
 }
+
+.catalog-workbench .product-type {
+  flex-wrap: wrap;
+}
+.catalog-workbench .product-type label {
+  flex-direction: row;
+  white-space: nowrap;
+}
+.catalog-workbench .isbn-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+.catalog-workbench .isbn-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.catalog-workbench .isbn-row button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .catalog-workbench .isbn-row {
+    flex-wrap: wrap;
+  }
+}

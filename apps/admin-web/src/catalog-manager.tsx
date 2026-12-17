@@ -241,7 +241,8 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
                       <strong>{p.name}</strong>
                       <br />
                       <small>
-                        {p.book?.title ?? '—'} · {p.book?.author || '作者不详'}
+                        {p.book?.title && p.book.title !== p.name ? `${p.book.title} · ` : ''}
+                        {p.book?.author || '作者不详'}
                       </small>
                       <br />
                       <small>ISBN：{p.book?.isbn ?? '—'}</small>
@@ -874,8 +875,8 @@ function ProductForm({
   // Every manual edit invalidates older pending ISBN lookup results.
   const lookupSequence = useRef(createBookLookupGate());
   const manualBookFields = useRef(new Set<'title' | 'author' | 'publisher'>());
-  const lastLookupIsbn = useRef<string | null>(null);
-  const lookupInFlight = useRef(false);
+  const lastLookup = useRef<{ isbn: string; outcome: 'FOUND' | 'NOT_FOUND' } | null>(null);
+  const lookupInFlightIsbn = useRef<string | null>(null);
   useEffect(
     () => () => {
       lookupSequence.current.invalidate();
@@ -884,7 +885,7 @@ function ProductForm({
   );
   function invalidateLookup() {
     lookupSequence.current.invalidate();
-    lastLookupIsbn.current = null;
+    lastLookup.current = null;
     setLookingUp(false);
   }
 
@@ -925,7 +926,6 @@ function ProductForm({
     } else {
       // A pending lookup may still fill untouched fields, but never these.
       manualBookFields.current.add(field);
-      lastLookupIsbn.current = null;
     }
     setV((current) => ({
       ...current,
@@ -944,9 +944,8 @@ function ProductForm({
     }
   }
 
-  async function lookupBook() {
-    if (!lookupPolicy.canLookUp || hasPendingDraft || lookupInFlight.current) return;
-    const request = lookupSequence.current.start();
+  async function lookupBook(force = false) {
+    if (!lookupPolicy.canLookUp || hasPendingDraft) return;
     const raw = v.book?.isbn ?? '';
     const isbn = normalizeIsbn(raw);
     if (!isbn) {
@@ -957,15 +956,19 @@ function ProductForm({
       setLookupStatus('图书编码格式不正确，请检查 ISBN / 图书条码。');
       return;
     }
-    // Enter followed by blur (or a second click) must not query the same unchanged ISBN twice.
-    if (lastLookupIsbn.current === isbn) return;
-    lookupInFlight.current = true;
+    // Enter followed by blur must not query the same unchanged ISBN twice.
+    // An explicit button retry is allowed after a not-found or failure.
+    if (!force && lastLookup.current?.isbn === isbn) return;
+    if (lookupInFlightIsbn.current === isbn) return;
+    // A newer ISBN may start immediately; the sequence discards the old answer.
+    lookupInFlightIsbn.current = isbn;
+    const request = lookupSequence.current.start();
     setLookingUp(true);
     setLookupStatus('正在检索系统已有图书资料…');
     try {
       const result = await lookupBookData(token, isbn);
       if (!lookupSequence.current.current(request)) return;
-      lastLookupIsbn.current = isbn;
+      lastLookup.current = { isbn, outcome: result.book ? 'FOUND' : 'NOT_FOUND' };
       if (!result.book) {
         setExistingProductId(null);
         setExistingBook(false);
@@ -978,10 +981,7 @@ function ProductForm({
       setV((current) => {
         const currentBook = current.book ?? { title: '', author: '', isbn, publisher: null };
         const keepManual = (field: 'title' | 'author' | 'publisher', incoming: string): string => {
-          const existing = String(currentBook[field] ?? '').trim();
-          return manualBookFields.current.has(field) && existing
-            ? String(currentBook[field])
-            : incoming;
+          return manualBookFields.current.has(field) ? String(currentBook[field] ?? '') : incoming;
         };
         return {
           ...current,
@@ -1010,8 +1010,11 @@ function ProductForm({
       if (lookupSequence.current.current(request))
         setLookupStatus('图书资料检索失败，请手动填写必填字段。');
     } finally {
-      lookupInFlight.current = false;
-      if (lookupSequence.current.current(request)) setLookingUp(false);
+      // An older request must not clear the busy state of a newer ISBN.
+      if (lookupInFlightIsbn.current === isbn) {
+        lookupInFlightIsbn.current = null;
+        if (lookupSequence.current.current(request)) setLookingUp(false);
+      }
     }
   }
 
@@ -1182,35 +1185,34 @@ function ProductForm({
           <h4>图书识别</h4>
           <label>
             图书编码（ISBN / 可扫描条码）
-            <input
-              required
-              autoFocus={!editingExisting && !v.book?.isbn}
-              inputMode="text"
-              value={v.book?.isbn ?? ''}
-              disabled={saving}
-              onChange={(e) => updateBook('isbn', e.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
+            <div className="isbn-row">
+              <input
+                required
+                autoFocus={!editingExisting && !v.book?.isbn}
+                inputMode="text"
+                value={v.book?.isbn ?? ''}
+                disabled={saving}
+                onChange={(e) => updateBook('isbn', e.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
+                  }
+                }}
+                onBlur={() => {
                   if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
-                }
-              }}
-              onBlur={() => {
-                if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
-              }}
-            />
-            <small className="isbn-hint">
-              可直接扫描条码（扫码枪等同键盘输入并回车），也可手动输入 ISBN。
-            </small>
-            {lookupPolicy.canLookUp && (
-              <button
-                type="button"
-                disabled={lookingUp || saving}
-                onClick={() => void lookupBook()}
-              >
-                {lookingUp ? '检索中…' : '检索已有资料'}
-              </button>
-            )}
+                }}
+              />
+              {lookupPolicy.canLookUp && (
+                <button
+                  type="button"
+                  disabled={lookingUp || saving}
+                  onClick={() => void lookupBook(true)}
+                >
+                  {lookingUp ? '检索中…' : '检索已有资料'}
+                </button>
+              )}
+            </div>
             {lookupStatus && <small role="status">{lookupStatus}</small>}
             {existingProductId && (
               <>
