@@ -498,3 +498,143 @@ test('the lookup button retries after not-found while Enter stays deduped', asyn
   await isbn.press('Enter');
   await expect.poll(() => calls).toBe(2);
 });
+
+for (const oldAFirst of [true, false]) {
+  const timing = oldAFirst ? 'old A during new A' : 'old A last';
+  test(`A-B-A keeps the newest lookup (${timing})`, async ({ page }) => {
+    const gates = Array.from({ length: 3 }, () => {
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => (release = resolve));
+      return { pending, release };
+    });
+    let calls = 0;
+    await setup(page, {
+      lookupHandler: async (route, call) => {
+        calls += 1;
+        await gates[call - 1]!.pending;
+        const isbn = new URL(route.request().url()).searchParams.get('code') ?? '';
+        await route.fulfill({
+          json: {
+            source: 'OPEN_LIBRARY',
+            existingProductId: null,
+            book: {
+              title: `查询结果 ${call}`,
+              author: `作者 ${call}`,
+              isbn,
+              publisher: '测试出版社',
+              coverUrl: null,
+            },
+            suggestedPriceMinor: null,
+          },
+        });
+      },
+    });
+    try {
+      await page.getByRole('button', { name: '新增商品' }).click();
+      const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+      await isbn.fill('9787554854488');
+      await isbn.press('Enter');
+      await expect.poll(() => calls).toBe(1);
+      await isbn.fill('9787544222976');
+      await isbn.press('Enter');
+      await expect.poll(() => calls).toBe(2);
+      await isbn.fill('9787554854488');
+      await isbn.press('Enter');
+      await expect.poll(() => calls).toBe(3);
+      const save = page.getByRole('button', { name: '保存' });
+      await expect(save).toBeDisabled();
+      gates[1]!.release();
+      if (oldAFirst) {
+        const oldReply = page.waitForResponse((response) =>
+          response.url().includes('code=9787554854488'),
+        );
+        gates[0]!.release();
+        await (await oldReply).finished();
+        await expect(save).toBeDisabled();
+      }
+      gates[2]!.release();
+      await expect(page.getByLabel('图书名称')).toHaveValue('查询结果 3');
+      await expect(page.getByLabel('作者')).toHaveValue('作者 3');
+      await expect(save).toBeEnabled();
+      if (!oldAFirst) {
+        const oldReply = page.waitForResponse((response) =>
+          response.url().includes('code=9787554854488'),
+        );
+        gates[0]!.release();
+        await (await oldReply).finished();
+      }
+      await isbn.press('Enter');
+      await isbn.blur();
+      await expect.poll(() => calls).toBe(3);
+      await expect(page.getByLabel('图书名称')).toHaveValue('查询结果 3');
+      await expect(save).toBeEnabled();
+    } finally {
+      gates.forEach(({ release }) => release());
+    }
+  });
+}
+
+test('changing product type clears duplicate ISBN state and book-specific manual edits', async ({
+  page,
+}) => {
+  let created: Record<string, unknown> | undefined;
+  await setup(page, {
+    lookup: {
+      source: 'LOCAL',
+      existingProductId: ids.product,
+      book: { ...product.book, coverUrl: null },
+      suggestedPriceMinor: 3000,
+    },
+    createHandler: async (route) => {
+      created = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({ status: 201, json: product });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await page.getByLabel('图书名称').fill('人工书名');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  const save = page.getByRole('button', { name: '保存' });
+  await expect(page.getByText(/该 ISBN 已有商品/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByRole('radio', { name: '普通商品' }).check();
+  await expect(page.getByText(/该 ISBN 已有商品/)).toHaveCount(0);
+  await expect(save).toBeEnabled();
+  await page.getByRole('radio', { name: '图书商品' }).check();
+  await expect(isbn).toHaveValue('');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  await expect(page.getByLabel('图书名称')).toHaveValue(product.book.title);
+  await expect(save).toBeDisabled();
+  await page.getByRole('radio', { name: '普通商品' }).check();
+  await page.getByLabel('商品名', { exact: true }).fill('测试普通商品');
+  await page.getByLabel('SKU 编码').fill('NORMAL-001');
+  await page.getByLabel('参考价（人民币元，不覆盖门店售价）').fill('10.00');
+  await save.click();
+  await expect.poll(() => created?.book).toBeNull();
+  await expect(page.getByRole('heading', { name: '新增商品' })).toHaveCount(0);
+});
+
+test('failed lookup is not repeated automatically and can be retried explicitly', async ({
+  page,
+}) => {
+  let calls = 0;
+  await setup(page, {
+    lookupHandler: async (route) => {
+      calls += 1;
+      await route.fulfill({ status: 500, json: {} });
+    },
+  });
+  await page.getByRole('button', { name: '新增商品' }).click();
+  const isbn = page.getByLabel('图书编码（ISBN / 可扫描条码）');
+  await isbn.fill('9787554854488');
+  await isbn.press('Enter');
+  await expect(page.getByText(/检索失败/)).toBeVisible();
+  await isbn.press('Enter');
+  await isbn.blur();
+  await expect.poll(() => calls).toBe(1);
+  await page.getByRole('button', { name: '检索已有资料' }).click();
+  await expect.poll(() => calls).toBe(2);
+  await expect(page.getByText(/检索失败/)).toBeVisible();
+});
