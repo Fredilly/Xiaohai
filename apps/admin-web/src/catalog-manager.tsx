@@ -872,11 +872,10 @@ function ProductForm({
   const [existingProductId, setExistingProductId] = useState<string | null>(null);
   const [existingBook, setExistingBook] = useState(false);
   const lookupPolicy = bookLookupPolicy(editingExisting, existingBook);
-  // Every manual edit invalidates older pending ISBN lookup results.
+  // ISBN changes and unrelated edits invalidate older pending lookup results.
   const lookupSequence = useRef(createBookLookupGate());
   const manualBookFields = useRef(new Set<'title' | 'author' | 'publisher'>());
-  const lastLookup = useRef<{ isbn: string; outcome: 'FOUND' | 'NOT_FOUND' } | null>(null);
-  const lookupInFlightIsbn = useRef<string | null>(null);
+  const lastLookup = useRef<string | null>(null);
   useEffect(
     () => () => {
       lookupSequence.current.invalidate();
@@ -958,17 +957,16 @@ function ProductForm({
     }
     // Enter followed by blur must not query the same unchanged ISBN twice.
     // An explicit button retry is allowed after a not-found or failure.
-    if (!force && lastLookup.current?.isbn === isbn) return;
-    if (lookupInFlightIsbn.current === isbn) return;
-    // A newer ISBN may start immediately; the sequence discards the old answer.
-    lookupInFlightIsbn.current = isbn;
-    const request = lookupSequence.current.start();
+    if (!force && lastLookup.current === isbn) return;
+    if (lookupSequence.current.isInFlight(isbn)) return;
+    // A newer request may start immediately, even for an invalidated ISBN.
+    const request = lookupSequence.current.start(isbn);
     setLookingUp(true);
     setLookupStatus('正在检索系统已有图书资料…');
     try {
       const result = await lookupBookData(token, isbn);
       if (!lookupSequence.current.current(request)) return;
-      lastLookup.current = { isbn, outcome: result.book ? 'FOUND' : 'NOT_FOUND' };
+      lastLookup.current = isbn;
       if (!result.book) {
         setExistingProductId(null);
         setExistingBook(false);
@@ -1007,14 +1005,13 @@ function ProductForm({
             : '已从系统现有资料回填，请确认后再保存。',
       );
     } catch {
-      if (lookupSequence.current.current(request))
+      if (lookupSequence.current.current(request)) {
+        lastLookup.current = isbn;
         setLookupStatus('图书资料检索失败，请手动填写必填字段。');
-    } finally {
-      // An older request must not clear the busy state of a newer ISBN.
-      if (lookupInFlightIsbn.current === isbn) {
-        lookupInFlightIsbn.current = null;
-        if (lookupSequence.current.current(request)) setLookingUp(false);
       }
+    } finally {
+      // Only the active request may clear its own busy state.
+      if (lookupSequence.current.finish(request)) setLookingUp(false);
     }
   }
 
@@ -1132,6 +1129,10 @@ function ProductForm({
   }
   function setProductType(next: boolean) {
     invalidateLookup();
+    manualBookFields.current.clear();
+    setLookupStatus('');
+    setExistingProductId(null);
+    setExistingBook(false);
     setIsBook(next);
     if (!next) setV((current) => ({ ...current, book: null }));
     else if (v.book === null) {
