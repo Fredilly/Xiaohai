@@ -682,14 +682,12 @@ test('cross-store editor handles an empty store scope', async ({ page }) => {
 });
 
 test('cross-store editor can retry a failed store scope request', async ({ page }) => {
-  let attempts = 0;
+  let allowStores = false;
   await setup(page, {
-    storesHandler: (route) => {
-      attempts += 1;
-      return attempts === 1
-        ? route.fulfill({ status: 500, json: {} })
-        : route.fulfill({ json: { stores: [store] } });
-    },
+    storesHandler: (route) =>
+      allowStores
+        ? route.fulfill({ json: { stores: [store] } })
+        : route.fulfill({ status: 500, json: {} }),
     catalogHandler: (route) =>
       route.fulfill({
         json: { storeId: ids.store, offset: 0, limit: 30, hasMore: false, items: [] },
@@ -698,6 +696,7 @@ test('cross-store editor can retry a failed store scope request', async ({ page 
   await page.getByText('门店商品资料（跨门店编辑）').click();
   const error = page.getByRole('alert').filter({ hasText: '无法读取总部门店范围' });
   await expect(error).toBeVisible();
+  allowStores = true;
   await error.getByRole('button', { name: '重试' }).click();
   await expect(page.getByLabel('管理门店')).toHaveValue(ids.store);
   await expect(page.getByText('当前门店暂无库存关联商品')).toBeVisible();

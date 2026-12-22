@@ -52,7 +52,7 @@ suite('scoped draft photo upload transaction (disposable PostgreSQL only)', () =
     await database.pool.end();
   });
 
-  it('creates an audited gallery image and refuses both shared and active goods', async () => {
+  it('audits image writes and restricts shared or active goods to HQ', async () => {
     const suffix = randomUUID();
     const [actor] = await db
       .insert(staffAccounts)
@@ -218,10 +218,43 @@ suite('scoped draft photo upload transaction (disposable PostgreSQL only)', () =
       ).toHaveLength(2);
 
       await db.update(products).set({ status: 'ACTIVE' }).where(eq(products.id, product!.id));
+      await expect(service.upload({ ...request, expectedProductVersion: 3 })).rejects.toMatchObject(
+        { code: 'CONFLICT' },
+      );
+      await expect(
+        service.updateGallery({ ...galleryInput, expectedProductVersion: 3 }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(remoteUploads).toBe(2);
+      const activeUpload = await service.upload({
+        ...request,
+        expectedProductVersion: 3,
+        scopedStoreId: null,
+      });
+      expect(activeUpload.duplicate).toBe(true);
+      expect(activeUpload.productVersion).toBe(3);
+      const activeGallery = await service.updateGallery({
+        ...galleryInput,
+        expectedProductVersion: 3,
+        imageIds: [firstImage.imageId],
+        coverImageId: firstImage.imageId,
+        scopedStoreId: null,
+      });
+      expect(activeGallery.productStatus).toBe('ACTIVE');
+      await expect(
+        service.updateGallery({
+          ...galleryInput,
+          expectedProductVersion: 3,
+          imageIds: [],
+          coverImageId: null,
+          scopedStoreId: null,
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_IMAGE' });
+      expect(remoteUploads).toBe(3);
+      await db.update(products).set({ status: 'INACTIVE' }).where(eq(products.id, product!.id));
       await expect(
         service.upload({ ...request, expectedProductVersion: 3, scopedStoreId: null }),
       ).rejects.toMatchObject({ code: 'CONFLICT' });
-      expect(remoteUploads).toBe(2);
+      expect(remoteUploads).toBe(3);
     } finally {
       await db.delete(auditLogs).where(eq(auditLogs.actorStaffAccountId, actor!.id));
       await db.delete(productMedia).where(eq(productMedia.productId, product!.id));
