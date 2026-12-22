@@ -432,9 +432,10 @@ function HqStoreCatalogSession({ token }: { token: string }) {
         if (!active) return;
         const activeStores = result.stores.filter((store) => store.operationalStatus === 'ACTIVE');
         setStores(activeStores);
-        setStoreId((current) =>
-          activeStores.some((store) => store.id === current) ? current : (activeStores[0]?.id ?? ''),
-        );
+        setStoreId((current) => {
+          if (activeStores.some((store) => store.id === current)) return current;
+          return activeStores[0]?.id ?? '';
+        });
         setStoresState('ready');
         if (!activeStores.length) setStatus('当前没有可管理的营业门店。');
       })
@@ -554,7 +555,9 @@ function HqStoreCatalogSession({ token }: { token: string }) {
             重试
           </button>
         </div>
-      ) : !storeId ? null : itemsState === 'loading' ? (
+      ) : !storeId ? (
+        <p>请选择营业门店。</p>
+      ) : itemsState === 'loading' ? (
         <p>正在加载门店商品资料…</p>
       ) : itemsState === 'error' ? (
         <div role="alert" className="form-error">
