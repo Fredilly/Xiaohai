@@ -37,6 +37,17 @@ type Upload = {
   scopedStoreId: string | null;
 };
 
+function isImageWriteAllowed(
+  status: string,
+  version: number,
+  input: Pick<Upload, 'scopedStoreId' | 'expectedProductVersion'>,
+) {
+  return (
+    (status === 'DRAFT' || (status === 'ACTIVE' && input.scopedStoreId === null)) &&
+    version === input.expectedProductVersion
+  );
+}
+
 export class ProductImageUploadService {
   constructor(
     private readonly db: Db,
@@ -102,7 +113,7 @@ export class ProductImageUploadService {
         .where(eq(products.id, input.productId))
         .for('update');
       if (!product) throw new ProductImageError('NOT_FOUND');
-      if (product.status !== 'DRAFT' || product.version !== input.expectedProductVersion) {
+      if (!isImageWriteAllowed(product.status, product.version, input)) {
         throw new ProductImageError('CONFLICT');
       }
       const skuRows = await tx
@@ -132,6 +143,9 @@ export class ProductImageUploadService {
         throw new ProductImageError('INVALID_IMAGE');
       }
       const coverUrl = input.coverImageId ? byId.get(input.coverImageId)!.url : null;
+      if (product.status === 'ACTIVE' && coverUrl === null) {
+        throw new ProductImageError('INVALID_IMAGE');
+      }
       const changed =
         coverUrl !== product.coverUrl ||
         JSON.stringify(existing.map((image) => image.id)) !== JSON.stringify(input.imageIds) ||
@@ -211,7 +225,7 @@ export class ProductImageUploadService {
     const ext = extensionByMime[input.mimeType];
     const objectKey = `products/${input.productId}/images/${hash}.${ext}`;
 
-    // Reject unscoped/active/stale product requests BEFORE any BOS PUT.
+    // Reject unauthorized status, scope and stale product requests BEFORE any BOS PUT.
     await this.assertUploadAllowed(this.db, input);
     let imageUrl: string;
     try {
@@ -254,7 +268,7 @@ export class ProductImageUploadService {
         .where(eq(products.id, input.productId))
         .for('update');
       if (!product) throw new ProductImageError('NOT_FOUND');
-      if (product.status !== 'DRAFT' || product.version !== input.expectedProductVersion) {
+      if (!isImageWriteAllowed(product.status, product.version, input)) {
         throw new ProductImageError('CONFLICT');
       }
       const skuRows = await tx
@@ -340,7 +354,7 @@ export class ProductImageUploadService {
       .where(eq(products.id, input.productId))
       .limit(1);
     if (!product) throw new ProductImageError('NOT_FOUND');
-    if (product.status !== 'DRAFT' || product.version !== input.expectedProductVersion) {
+    if (!isImageWriteAllowed(product.status, product.version, input)) {
       throw new ProductImageError('CONFLICT');
     }
     await this.assertAffectedStores(db, input.productId, input.scopedStoreId);
