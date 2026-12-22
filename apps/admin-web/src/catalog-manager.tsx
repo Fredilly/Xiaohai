@@ -260,7 +260,7 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
                   </td>
                   <td>
                     <button onClick={() => setEditing(p)}>编辑</button>
-                    {p.status === 'DRAFT' && (
+                    {(p.status === 'DRAFT' || p.status === 'ACTIVE') && (
                       <button onClick={() => setPhotoProduct(p)}>管理商品图片</button>
                     )}
                   </td>
