@@ -130,6 +130,8 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
   const [products, setProducts] = useState<Product[]>([]);
   const [state, setState] = useState('loading');
   const [q, setQ] = useState('');
+  const [query, setQuery] = useState('');
+  const [searchNonce, setSearchNonce] = useState(0);
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -156,7 +158,7 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
     const version = ++listVersion.current;
     setState('loading');
     try {
-      const page = await listAdminProducts(token, q, offset, 30);
+      const page = await listAdminProducts(token, query, offset, 30);
       if (version !== listVersion.current) return;
       setProducts(page.products);
       setHasMore(page.hasMore);
@@ -177,19 +179,31 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
     return () => {
       listVersion.current++;
     };
-  }, [token, offset]);
+  }, [token, offset, query, searchNonce]);
   if (state === 'forbidden') return <section className="panel">当前账号没有商品管理权限。</section>;
   if (state === 'unauthorized')
     return <section className="panel">登录状态已失效，请重新登录。</section>;
   return (
-    <section className="panel">
+    <section className="panel catalog-workbench">
       <h2>图书与商品</h2>
       <div className="section-toolbar">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索商品" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              setOffset(0);
+              setQuery(q.trim());
+              setSearchNonce((value) => value + 1);
+            }
+          }}
+          placeholder="搜索商品名称、ISBN 或编码"
+        />
         <button
           onClick={() => {
             setOffset(0);
-            if (offset === 0) void load();
+            setQuery(q.trim());
+            setSearchNonce((value) => value + 1);
           }}
         >
           搜索
@@ -207,8 +221,7 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
           <table>
             <thead>
               <tr>
-                <th>商品</th>
-                <th>书名 / 作者</th>
+                <th>商品与图书</th>
                 <th>SKU 编码</th>
                 <th>SKU 参考价</th>
                 <th>状态</th>
@@ -224,19 +237,26 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
                     ) : (
                       <span className="product-cover-empty">图书</span>
                     )}
-                    <strong>{p.name}</strong>
-                  </td>
-                  <td>
-                    {p.book?.title ?? '—'}
-                    <br />
-                    <small>{p.book?.author || '作者不详'}</small>
+                    <div>
+                      <strong>{p.name}</strong>
+                      <br />
+                      <small>
+                        {p.book?.title && p.book.title !== p.name ? `${p.book.title} · ` : ''}
+                        {p.book?.author || '作者不详'}
+                      </small>
+                      <br />
+                      <small>ISBN：{p.book?.isbn ?? '—'}</small>
+                    </div>
                   </td>
                   <td>{p.sku.code}</td>
                   <td>{money(p.sku.priceMinor)}</td>
                   <td>
-                    <span className="badge">
-                      {displayStatus(p.status)} · {p.sku.availableForSale ? '可售' : '停售'}
-                    </span>
+                    <div className="status-pair">
+                      <span className="badge">展示：{displayStatus(p.status)}</span>
+                      <span className={`badge${p.sku.availableForSale ? '' : ' badge-muted'}`}>
+                        销售：{p.sku.availableForSale ? '可售' : '不可售'}
+                      </span>
+                    </div>
                   </td>
                   <td>
                     <button onClick={() => setEditing(p)}>编辑</button>
@@ -364,7 +384,10 @@ function CatalogSession({ token, staffAccountId }: { token: string; staffAccount
           </div>
         </div>
       )}
-      <HqStoreCatalogEditor token={token} />
+      <details className="cross-store-section">
+        <summary>门店商品资料（跨门店编辑）</summary>
+        <HqStoreCatalogEditor token={token} />
+      </details>
     </section>
   );
 }
@@ -375,8 +398,11 @@ function HqStoreCatalogEditor({ token }: { token: string }) {
 
 function HqStoreCatalogSession({ token }: { token: string }) {
   const [stores, setStores] = useState<StaffStore[]>([]);
+  const [storesState, setStoresState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const [storesRetry, setStoresRetry] = useState(0);
   const [storeId, setStoreId] = useState('');
   const [items, setItems] = useState<StoreCatalogItem[]>([]);
+  const [itemsState, setItemsState] = useState<'loading' | 'error' | 'ready'>('loading');
   const [editing, setEditing] = useState<StoreCatalogItem | null>(null);
   const [status, setStatus] = useState('加载总部可管理门店…');
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -400,19 +426,29 @@ function HqStoreCatalogSession({ token }: { token: string }) {
 
   useEffect(() => {
     let active = true;
+    setStoresState('loading');
     void loadHqStores(token)
       .then((result) => {
         if (!active) return;
-        setStores(result.stores);
-        setStoreId((current) => current || result.stores[0]?.id || '');
+        const activeStores = result.stores.filter((store) => store.operationalStatus === 'ACTIVE');
+        setStores(activeStores);
+        setStoreId((current) => {
+          if (activeStores.some((store) => store.id === current)) return current;
+          return activeStores[0]?.id ?? '';
+        });
+        setStoresState('ready');
+        if (!activeStores.length) setStatus('当前没有可管理的营业门店。');
       })
       .catch(() => {
-        if (active) setStatus('无法读取总部门店范围');
+        if (active) {
+          setStoresState('error');
+          setStatus('无法读取总部门店范围');
+        }
       });
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, storesRetry]);
 
   useEffect(() => {
     if (!editing) return;
@@ -427,11 +463,13 @@ function HqStoreCatalogSession({ token }: { token: string }) {
     if (!storeId) return;
     const version = ++storeReadVersion.current;
     setItems([]);
+    setItemsState('loading');
     setStatus('加载门店商品资料…');
     void listHqStoreCatalog(token, storeId)
       .then((result) => {
         if (version !== storeReadVersion.current || selectedStore.current !== storeId) return;
         setItems(result.items);
+        setItemsState('ready');
         setStatus(
           result.hasMore ? '仅显示前 30 条，请使用门店端分页继续查看' : '已加载当前门店商品资料',
         );
@@ -439,6 +477,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
       .catch(() => {
         if (version !== storeReadVersion.current || selectedStore.current !== storeId) return;
         setItems([]);
+        setItemsState('error');
         setStatus('无法读取门店商品资料');
       });
     return () => {
@@ -489,7 +528,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
         管理门店
         <select
           value={storeId}
-          disabled={editorBusy}
+          disabled={editorBusy || storesState !== 'ready' || !stores.length}
           onChange={(event) => {
             if (editorBusyRef.current) return;
             storeReadVersion.current++;
@@ -507,41 +546,63 @@ function HqStoreCatalogSession({ token }: { token: string }) {
         </select>
       </label>
       {status && <p role="status">{status}</p>}
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>商品</th>
-              <th>ISBN / SKU</th>
-              <th>本店售价</th>
-              <th>本店备注</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.skuId}>
-                <td>{item.bookTitle ?? item.productName}</td>
-                <td>
-                  {item.isbn ?? '—'} / {item.skuCode}
-                </td>
-                <td>¥{(item.priceMinor / 100).toFixed(2)}</td>
-                <td>{item.storeNote ?? '—'}</td>
-                <td>
-                  <button type="button" onClick={() => void openLatest(item)}>
-                    编辑
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {!items.length && (
+      {storesState === 'loading' ? (
+        <p>正在加载总部门店范围…</p>
+      ) : storesState === 'error' ? (
+        <div role="alert" className="form-error">
+          无法读取总部门店范围。
+          <button type="button" onClick={() => setStoresRetry((value) => value + 1)}>
+            重试
+          </button>
+        </div>
+      ) : !storeId ? (
+        <p>请选择营业门店。</p>
+      ) : itemsState === 'loading' ? (
+        <p>正在加载门店商品资料…</p>
+      ) : itemsState === 'error' ? (
+        <div role="alert" className="form-error">
+          无法读取门店商品资料，未显示空数据。
+          <button type="button" onClick={() => setReloadNonce((value) => value + 1)}>
+            重试
+          </button>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
               <tr>
-                <td colSpan={5}>当前门店暂无库存关联商品</td>
+                <th>商品</th>
+                <th>ISBN / SKU</th>
+                <th>本店售价</th>
+                <th>本店备注</th>
+                <th>操作</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.skuId}>
+                  <td>{item.bookTitle ?? item.productName}</td>
+                  <td>
+                    {item.isbn ?? '—'} / {item.skuCode}
+                  </td>
+                  <td>¥{(item.priceMinor / 100).toFixed(2)}</td>
+                  <td>{item.storeNote ?? '—'}</td>
+                  <td>
+                    <button type="button" onClick={() => void openLatest(item)}>
+                      编辑
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {!items.length && (
+                <tr>
+                  <td colSpan={5}>当前门店暂无库存关联商品</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
       {editing && (
         <div
           className="catalog-editor-overlay"
@@ -832,8 +893,10 @@ function ProductForm({
   const [existingProductId, setExistingProductId] = useState<string | null>(null);
   const [existingBook, setExistingBook] = useState(false);
   const lookupPolicy = bookLookupPolicy(editingExisting, existingBook);
-  // Every manual edit invalidates older pending ISBN lookup results.
+  // ISBN changes and unrelated edits invalidate older pending lookup results.
   const lookupSequence = useRef(createBookLookupGate());
+  const manualBookFields = useRef(new Set<'title' | 'author' | 'publisher'>());
+  const lastLookup = useRef<string | null>(null);
   useEffect(
     () => () => {
       lookupSequence.current.invalidate();
@@ -842,6 +905,7 @@ function ProductForm({
   );
   function invalidateLookup() {
     lookupSequence.current.invalidate();
+    lastLookup.current = null;
     setLookingUp(false);
   }
 
@@ -877,7 +941,12 @@ function ProductForm({
   }, [editingExisting, staffAccountId]);
 
   function updateBook(field: 'title' | 'author' | 'isbn' | 'publisher', value: string) {
-    invalidateLookup();
+    if (field === 'isbn') {
+      invalidateLookup();
+    } else {
+      // A pending lookup may still fill untouched fields, but never these.
+      manualBookFields.current.add(field);
+    }
     setV((current) => ({
       ...current,
       name: !editingExisting && field === 'title' ? value : current.name,
@@ -895,12 +964,10 @@ function ProductForm({
     }
   }
 
-  async function lookupBook() {
+  async function lookupBook(force = false) {
     if (!lookupPolicy.canLookUp || hasPendingDraft) return;
-    const request = lookupSequence.current.start();
     const raw = v.book?.isbn ?? '';
     const isbn = normalizeIsbn(raw);
-    setLookingUp(false);
     if (!isbn) {
       setLookupStatus('请输入图书编码后再检索。');
       return;
@@ -909,11 +976,18 @@ function ProductForm({
       setLookupStatus('图书编码格式不正确，请检查 ISBN / 图书条码。');
       return;
     }
+    // Enter followed by blur must not query the same unchanged ISBN twice.
+    // An explicit button retry is allowed after a not-found or failure.
+    if (!force && lastLookup.current === isbn) return;
+    if (lookupSequence.current.isInFlight(isbn)) return;
+    // A newer request may start immediately, even for an invalidated ISBN.
+    const request = lookupSequence.current.start(isbn);
     setLookingUp(true);
     setLookupStatus('正在检索系统已有图书资料…');
     try {
       const result = await lookupBookData(token, isbn);
       if (!lookupSequence.current.current(request)) return;
+      lastLookup.current = isbn;
       if (!result.book) {
         setExistingProductId(null);
         setExistingBook(false);
@@ -923,31 +997,42 @@ function ProductForm({
       setExistingBook(result.source === 'LOCAL');
       setExistingProductId(result.existingProductId);
       const book = result.book;
-      setV((current) => ({
-        ...current,
-        name: book.title,
-        coverUrl: book.coverUrl,
-        // Legacy books can be returned with a null author. Keep the edit form
-        // string-typed; the persisted value stays null until an editor supplies one.
-        book: { ...book, author: book.author ?? '' },
-        ...(result.suggestedPriceMinor === null
-          ? {}
-          : { sku: { ...current.sku, priceMinor: result.suggestedPriceMinor } }),
-      }));
-      if (result.suggestedPriceMinor !== null)
-        setPriceYuan((result.suggestedPriceMinor / 100).toFixed(2));
+      setV((current) => {
+        const currentBook = current.book ?? { title: '', author: '', isbn, publisher: null };
+        const keepManual = (field: 'title' | 'author' | 'publisher', incoming: string): string => {
+          return manualBookFields.current.has(field) ? String(currentBook[field] ?? '') : incoming;
+        };
+        return {
+          ...current,
+          name: editingExisting ? current.name : keepManual('title', book.title),
+          // Upstream covers are not applied automatically: their commercial
+          // reuse terms are unverified. Only an already-owned local cover is kept.
+          coverUrl:
+            result.source === 'LOCAL' && !current.coverUrl ? book.coverUrl : current.coverUrl,
+          book: {
+            ...currentBook,
+            isbn,
+            title: keepManual('title', book.title),
+            publisher: keepManual('publisher', book.publisher ?? '') || null,
+            author: keepManual('author', book.author ?? ''),
+          },
+        };
+      });
       setLookupStatus(
         result.source === 'LOCAL'
           ? '该图书已存在，不能重复创建。请查看或编辑已有图书。'
           : result.source === 'OPEN_LIBRARY'
-            ? '已从 Open Library 回填资料；价格无可靠来源，请由用户确认填写。'
+            ? '已从 Open Library 回填资料；价格不自动填入，请人工确认。'
             : '已从系统现有资料回填，请确认后再保存。',
       );
     } catch {
-      if (lookupSequence.current.current(request))
+      if (lookupSequence.current.current(request)) {
+        lastLookup.current = isbn;
         setLookupStatus('图书资料检索失败，请手动填写必填字段。');
+      }
     } finally {
-      if (lookupSequence.current.current(request)) setLookingUp(false);
+      // Only the active request may clear its own busy state.
+      if (lookupSequence.current.finish(request)) setLookingUp(false);
     }
   }
 
@@ -1063,6 +1148,22 @@ function ProductForm({
       setSaving(false);
     }
   }
+  function setProductType(next: boolean) {
+    invalidateLookup();
+    manualBookFields.current.clear();
+    setLookupStatus('');
+    setExistingProductId(null);
+    setExistingBook(false);
+    setIsBook(next);
+    if (!next) setV((current) => ({ ...current, book: null }));
+    else if (v.book === null) {
+      setV((current) => ({
+        ...current,
+        book: { title: '', author: '', isbn: null, publisher: null },
+      }));
+    }
+  }
+
   return (
     <form className="cms-form" onSubmit={(e) => void submit(e)}>
       <h3>{'id' in initial ? '编辑商品' : '新增商品'}</h3>
@@ -1074,123 +1175,83 @@ function ProductForm({
           </button>
         </p>
       )}
-      <label>
-        {!(!editingExisting && isBook) && (
-          <>
-            商品名
-            <input
-              required
-              value={v.name}
-              disabled={saving}
-              onChange={(e) => {
-                invalidateLookup();
-                setV({ ...v, name: e.target.value });
-              }}
-            />
-          </>
-        )}
-      </label>
-      <label>
-        简介
-        <textarea
-          value={v.description ?? ''}
-          disabled={saving}
-          onChange={(e) => {
-            invalidateLookup();
-            setV({ ...v, description: e.target.value || null });
-          }}
-        />
-      </label>
-      <label>
-        封面 URL
-        <input
-          type="url"
-          value={v.coverUrl ?? ''}
-          disabled={saving}
-          onChange={(e) => {
-            invalidateLookup();
-            setV({ ...v, coverUrl: e.target.value || null });
-          }}
-        />
-      </label>
-      <label>
-        详情图片（每行一张，最多 12 张；仅使用已上传的公开 HTTPS 地址）
-        <textarea
-          aria-label="商品详情图片地址"
-          rows={5}
-          value={mediaText}
-          disabled={saving}
-          onChange={(event) => {
-            invalidateLookup();
-            setMediaText(event.target.value);
-          }}
-        />
-      </label>
-      {!!parsedMediaUrls.length && (
-        <div aria-label="商品详情图片预览" className="product-image-previews">
-          {parsedMediaUrls.map((url, index) =>
-            isPreviewableProductImage(url) ? (
-              <img
-                key={`${index}:${url}`}
-                src={url}
-                alt={`商品详情图 ${index + 1}`}
-                loading="lazy"
-              />
-            ) : (
-              <span key={`${index}:${url}`} role="status">
-                第 {index + 1} 张图片地址无效
-              </span>
-            ),
-          )}
-        </div>
-      )}
-      <label>
-        状态
-        <select
-          value={v.status}
-          disabled={!editingExisting || saving}
-          onChange={(e) => {
-            invalidateLookup();
-            setV({
-              ...v,
-              status:
-                e.target.value === 'ACTIVE'
-                  ? 'ACTIVE'
-                  : e.target.value === 'INACTIVE'
-                    ? 'INACTIVE'
-                    : 'DRAFT',
-            });
-          }}
-        >
-          <option>DRAFT</option>
-          <option>ACTIVE</option>
-          <option>INACTIVE</option>
-        </select>
-      </label>
+
       {!editingExisting && (
-        <label>
-          <input
-            type="checkbox"
-            checked={isBook}
-            disabled={saving}
-            onChange={(event) => {
-              invalidateLookup();
-              const next = event.target.checked;
-              setIsBook(next);
-              if (!next) setV((current) => ({ ...current, book: null }));
-              else if (v.book === null) {
-                setV((current) => ({
-                  ...current,
-                  book: { title: '', author: '', isbn: null, publisher: null },
-                }));
-              }
-            }}
-          />
-          图书商品
-        </label>
+        <fieldset className="product-type">
+          <legend>商品类型</legend>
+          <label>
+            <input
+              type="radio"
+              name="productType"
+              checked={isBook}
+              disabled={saving}
+              onChange={() => setProductType(true)}
+            />
+            图书商品
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="productType"
+              checked={!isBook}
+              disabled={saving}
+              onChange={() => setProductType(false)}
+            />
+            普通商品
+          </label>
+        </fieldset>
       )}
+
       {isBook && (
-        <>
+        <section className="form-section">
+          <h4>图书识别</h4>
+          <label>
+            图书编码（ISBN / 可扫描条码）
+            <div className="isbn-row">
+              <input
+                required
+                autoFocus={!editingExisting && !v.book?.isbn}
+                inputMode="text"
+                value={v.book?.isbn ?? ''}
+                disabled={saving}
+                onChange={(e) => updateBook('isbn', e.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
+                  }
+                }}
+                onBlur={() => {
+                  if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
+                }}
+              />
+              {lookupPolicy.canLookUp && (
+                <button
+                  type="button"
+                  disabled={lookingUp || saving}
+                  onClick={() => void lookupBook(true)}
+                >
+                  {lookingUp ? '检索中…' : '检索已有资料'}
+                </button>
+              )}
+            </div>
+            {lookupStatus && <small role="status">{lookupStatus}</small>}
+            {existingProductId && (
+              <>
+                <small role="alert">该 ISBN 已有商品，请使用已有商品，不要重复创建。</small>
+                <small className="isbn-hint">
+                  仅已有 ISBN 的商品可直接打开；未登记 ISBN 的旧商品暂不支持通过扫码关联。
+                </small>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void onOpenExisting(existingProductId)}
+                >
+                  查看或编辑已有图书（不会自动合并）
+                </button>
+              </>
+            )}
+          </label>
           <label>
             图书名称
             <input
@@ -1210,37 +1271,6 @@ function ProductForm({
             />
           </label>
           <label>
-            图书编码（ISBN / 可扫描条码）
-            <input
-              required
-              value={v.book?.isbn ?? ''}
-              disabled={saving}
-              onChange={(e) => updateBook('isbn', e.target.value)}
-              onBlur={() => {
-                if (!savingRef.current && lookupPolicy.canLookUp) void lookupBook();
-              }}
-            />
-            {lookupPolicy.canLookUp && (
-              <button
-                type="button"
-                disabled={lookingUp || saving}
-                onClick={() => void lookupBook()}
-              >
-                {lookingUp ? '检索中…' : '检索已有资料'}
-              </button>
-            )}
-            {lookupStatus && <small role="status">{lookupStatus}</small>}
-            {existingProductId && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void onOpenExisting(existingProductId)}
-              >
-                查看或编辑已有图书
-              </button>
-            )}
-          </label>
-          <label>
             出版社
             <input
               value={v.book?.publisher ?? ''}
@@ -1248,90 +1278,193 @@ function ProductForm({
               onChange={(e) => updateBook('publisher', e.target.value)}
             />
           </label>
-        </>
+        </section>
       )}
-      {(editingExisting || !isBook) && (
+
+      <section className="form-section">
+        <h4>销售设置</h4>
+        {!(!editingExisting && isBook) && (
+          <label>
+            商品名
+            <input
+              required
+              value={v.name}
+              disabled={saving}
+              onChange={(e) => {
+                invalidateLookup();
+                setV({ ...v, name: e.target.value });
+              }}
+            />
+          </label>
+        )}
         <label>
-          SKU 编码
+          参考价（人民币元，不覆盖门店售价）
           <input
+            inputMode="decimal"
             required
-            value={v.sku.code}
+            value={priceYuan}
             disabled={saving}
             onChange={(e) => {
-              invalidateLookup();
-              setV({ ...v, sku: { ...v.sku, code: e.target.value } });
+              // Price is always manual; it is never taken from a lookup result.
+              setPriceYuan(e.target.value);
             }}
           />
         </label>
-      )}
-      <label>
-        SKU 名称
-        <input
-          required
-          value={v.sku.name}
-          disabled={saving}
-          onChange={(e) => {
-            invalidateLookup();
-            setV({ ...v, sku: { ...v.sku, name: e.target.value } });
-          }}
-        />
-      </label>
-      <label>
-        SKU 参考价（人民币元，不覆盖门店售价）
-        <input
-          inputMode="decimal"
-          required
-          value={priceYuan}
-          disabled={saving}
-          onChange={(e) => {
-            invalidateLookup();
-            // Keep partial decimal input intact until submission; do not rewrite
-            // "39." as "39.00" before the user can finish entering "39.80".
-            setPriceYuan(e.target.value);
-          }}
-        />
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={v.sku.availableForSale}
-          disabled={(!editingExisting && isBook) || saving}
-          onChange={(e) => {
-            invalidateLookup();
-            setV({ ...v, sku: { ...v.sku, availableForSale: e.target.checked } });
-          }}
-        />
-        可售
-      </label>
-      <label>
-        SKU 状态
-        <select
-          value={v.sku.status}
-          disabled={saving}
-          onChange={(e) => {
-            invalidateLookup();
-            setV({
-              ...v,
-              sku: { ...v.sku, status: e.target.value === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE' },
-            });
-          }}
-        >
-          <option>ACTIVE</option>
-          <option>INACTIVE</option>
-        </select>
-      </label>
+        <label>
+          SKU 名称
+          <input
+            required
+            value={v.sku.name}
+            disabled={saving}
+            onChange={(e) => {
+              invalidateLookup();
+              setV({ ...v, sku: { ...v.sku, name: e.target.value } });
+            }}
+          />
+        </label>
+        {(editingExisting || !isBook) && (
+          <label>
+            SKU 编码
+            <input
+              required
+              value={v.sku.code}
+              disabled={saving}
+              onChange={(e) => {
+                invalidateLookup();
+                setV({ ...v, sku: { ...v.sku, code: e.target.value } });
+              }}
+            />
+          </label>
+        )}
+        <label>
+          SKU 状态（销售可用性）
+          <select
+            value={v.sku.status}
+            disabled={saving}
+            onChange={(e) => {
+              invalidateLookup();
+              setV({
+                ...v,
+                sku: { ...v.sku, status: e.target.value === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE' },
+              });
+            }}
+          >
+            <option value="ACTIVE">启用</option>
+            <option value="INACTIVE">停用</option>
+          </select>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={v.sku.availableForSale}
+            disabled={(!editingExisting && isBook) || saving}
+            onChange={(e) => {
+              invalidateLookup();
+              setV({ ...v, sku: { ...v.sku, availableForSale: e.target.checked } });
+            }}
+          />
+          可售标志（不改变支付/交易开关）
+        </label>
+        {editingExisting && (
+          <label>
+            展示状态
+            <select
+              value={v.status}
+              disabled={saving}
+              onChange={(e) => {
+                invalidateLookup();
+                setV({
+                  ...v,
+                  status:
+                    e.target.value === 'ACTIVE'
+                      ? 'ACTIVE'
+                      : e.target.value === 'INACTIVE'
+                        ? 'INACTIVE'
+                        : 'DRAFT',
+                });
+              }}
+            >
+              <option value="DRAFT">草稿</option>
+              <option value="ACTIVE">已上架</option>
+              <option value="INACTIVE">已停用</option>
+            </select>
+          </label>
+        )}
+        <p className="isbn-hint">库存数量只能在库存页面管理，本页不会修改库存。</p>
+      </section>
+
+      <details className="optional-details">
+        <summary>选填资料（简介、封面、详情图片）</summary>
+        <label>
+          简介
+          <textarea
+            value={v.description ?? ''}
+            disabled={saving}
+            onChange={(e) => {
+              invalidateLookup();
+              setV({ ...v, description: e.target.value || null });
+            }}
+          />
+        </label>
+        <label>
+          封面 URL
+          <input
+            type="url"
+            value={v.coverUrl ?? ''}
+            disabled={saving}
+            onChange={(e) => {
+              invalidateLookup();
+              setV({ ...v, coverUrl: e.target.value || null });
+            }}
+          />
+        </label>
+        <label>
+          详情图片（每行一张，最多 12 张；仅使用已上传的公开 HTTPS 地址）
+          <textarea
+            aria-label="商品详情图片地址"
+            rows={5}
+            value={mediaText}
+            disabled={saving}
+            onChange={(event) => {
+              invalidateLookup();
+              setMediaText(event.target.value);
+            }}
+          />
+        </label>
+        {!!parsedMediaUrls.length && (
+          <div aria-label="商品详情图片预览" className="product-image-previews">
+            {parsedMediaUrls.map((url, index) =>
+              isPreviewableProductImage(url) ? (
+                <img
+                  key={`${index}:${url}`}
+                  src={url}
+                  alt={`商品详情图 ${index + 1}`}
+                  loading="lazy"
+                />
+              ) : (
+                <span key={`${index}:${url}`} role="status">
+                  第 {index + 1} 张图片地址无效
+                </span>
+              ),
+            )}
+          </div>
+        )}
+      </details>
+
       {error && <p role="status">{error}</p>}
       {stale && (
         <button type="button" onClick={onReload} disabled={saving}>
           重新加载最新商品资料
         </button>
       )}
-      <button type="button" onClick={onCancel} disabled={saving}>
-        取消
-      </button>
-      <button disabled={stale || lookingUp || existingBook || saving}>
-        {saving ? '保存中…' : '保存'}
-      </button>
+      <footer className="drawer-footer">
+        <button type="button" onClick={onCancel} disabled={saving}>
+          取消
+        </button>
+        <button disabled={stale || lookingUp || existingBook || saving}>
+          {saving ? '保存中…' : '保存'}
+        </button>
+      </footer>
     </form>
   );
 }

@@ -24,4 +24,35 @@ describe('HQ ISBN lookup request freshness', () => {
     gate.invalidate();
     expect(gate.current(next)).toBe(false);
   });
+
+  it('keeps the newest A request active when the first A finishes during A-B-A', () => {
+    const gate = createBookLookupGate();
+    const firstA = gate.start('A');
+    gate.invalidate();
+    const b = gate.start('B');
+    gate.invalidate();
+    const newestA = gate.start('A');
+    expect(gate.current(firstA)).toBe(false);
+    expect(gate.finish(firstA)).toBe(false);
+    expect(gate.finish(b)).toBe(false);
+    expect(gate.isInFlight('A')).toBe(true);
+    expect(gate.current(newestA)).toBe(true);
+    expect(gate.finish(newestA)).toBe(true);
+    expect(gate.isInFlight('A')).toBe(false);
+    expect(gate.finish(firstA)).toBe(false);
+  });
+
+  it('allows a replacement for an invalidated ISBN and rejects stale cleanup', () => {
+    const gate = createBookLookupGate();
+    const first = gate.start('A');
+    expect(gate.isInFlight('A')).toBe(true);
+    gate.invalidate();
+    expect(gate.isInFlight('A')).toBe(false);
+    const replacement = gate.start('A');
+    expect(gate.current(first)).toBe(false);
+    expect(gate.finish(first)).toBe(false);
+    expect(gate.isInFlight('A')).toBe(true);
+    expect(gate.finish(replacement)).toBe(true);
+    expect(gate.isInFlight('A')).toBe(false);
+  });
 });
