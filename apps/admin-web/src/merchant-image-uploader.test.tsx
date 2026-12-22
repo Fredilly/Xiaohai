@@ -3,13 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { merchantProductGalleryUpdateSchema } from '@xiaohai/contracts/commerce';
 import {
   HqProductImageUploader,
+  isHqGalleryStatus,
   moveHqGalleryImage,
   previewableHqGalleryImage,
   removeHqGalleryImage,
 } from './merchant-image-uploader';
 
 describe('HQ draft product image intake (#208)', () => {
-  it('renders an accessible image file picker, allowed types and draft-only policy', () => {
+  it('renders an accessible image file picker, allowed types and HQ shared-image policy', () => {
     const html = renderToStaticMarkup(
       <HqProductImageUploader
         token="test"
@@ -22,11 +23,17 @@ describe('HQ draft product image intake (#208)', () => {
     expect(html).toContain('上传与管理商品图片');
     expect(html).toContain('type="file"');
     expect(html).toContain('image/jpeg,image/png,image/webp');
-    expect(html).toContain('未上架草稿');
+    expect(html).toContain('仅总部可管理已上架商品的图片');
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-label="总部商品图库排序与主图"');
     expect(html).toContain('保存图库调整');
     expect(html).toContain('disabled=""'); // Mutations wait for the server gallery snapshot.
+  });
+
+  it('accepts draft and active products but rejects inactive products', () => {
+    expect(isHqGalleryStatus('DRAFT')).toBe(true);
+    expect(isHqGalleryStatus('ACTIVE')).toBe(true);
+    expect(isHqGalleryStatus('INACTIVE')).toBe(false);
   });
 
   it('only previews safe, unsigned public HTTPS gallery images', () => {
