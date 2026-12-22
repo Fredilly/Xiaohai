@@ -641,9 +641,7 @@ test('failed lookup is not repeated automatically and can be retried explicitly'
   await expect(page.getByText(/检索失败/)).toBeVisible();
 });
 
-test('cross-store editor selects the first active store, not an inactive store', async ({
-  page,
-}) => {
+test('cross-store editor selects the first active store', async ({ page }) => {
   const inactive = {
     ...store,
     id: '33333333-3333-4333-8333-333333333333',
@@ -667,7 +665,7 @@ test('cross-store editor selects the first active store, not an inactive store',
   expect(requested.every((path) => path.includes(ids.store))).toBe(true);
 });
 
-test('cross-store editor handles an empty store scope without loading forever', async ({ page }) => {
+test('cross-store editor handles an empty store scope', async ({ page }) => {
   let catalogCalls = 0;
   await setup(page, {
     storesHandler: (route) => route.fulfill({ json: { stores: [] } }),
