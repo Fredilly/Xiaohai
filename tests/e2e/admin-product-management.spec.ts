@@ -71,6 +71,7 @@ async function setup(
     lookupHandler?: (route: Route, call: number) => Promise<void> | void;
     listHandler?: (route: Route, url: URL, call: number) => Promise<void> | void;
     catalogHandler?: (route: Route, call: number) => Promise<void> | void;
+    storesHandler?: (route: Route) => Promise<void> | void;
     createHandler?: (route: Route) => Promise<void> | void;
   } = {},
 ) {
@@ -93,6 +94,7 @@ async function setup(
       });
     }
     if (path === '/api/v1/staff/stores') {
+      if (options.storesHandler) return options.storesHandler(route);
       return route.fulfill({ json: { stores: [store] } });
     }
     if (path === '/api/v1/staff/catalog/products' && method === 'GET') {
@@ -637,4 +639,68 @@ test('failed lookup is not repeated automatically and can be retried explicitly'
   await page.getByRole('button', { name: '检索已有资料' }).click();
   await expect.poll(() => calls).toBe(2);
   await expect(page.getByText(/检索失败/)).toBeVisible();
+});
+
+test('cross-store editor selects the first active store, not an inactive store', async ({
+  page,
+}) => {
+  const inactive = {
+    ...store,
+    id: '33333333-3333-4333-8333-333333333333',
+    name: 'Inactive store',
+    operationalStatus: 'INACTIVE',
+  };
+  const requested: string[] = [];
+  await setup(page, {
+    storesHandler: (route) => route.fulfill({ json: { stores: [inactive, store] } }),
+    catalogHandler: (route) => {
+      requested.push(new URL(route.request().url()).pathname);
+      return route.fulfill({
+        json: { storeId: ids.store, offset: 0, limit: 30, hasMore: false, items: [] },
+      });
+    },
+  });
+  await page.getByText('门店商品资料（跨门店编辑）').click();
+  await expect(page.getByLabel('管理门店')).toHaveValue(ids.store);
+  await expect(page.getByText('当前门店暂无库存关联商品')).toBeVisible();
+  expect(requested.length).toBeGreaterThan(0);
+  expect(requested.every((path) => path.includes(ids.store))).toBe(true);
+});
+
+test('cross-store editor handles an empty store scope without loading forever', async ({ page }) => {
+  let catalogCalls = 0;
+  await setup(page, {
+    storesHandler: (route) => route.fulfill({ json: { stores: [] } }),
+    catalogHandler: (route) => {
+      catalogCalls += 1;
+      return route.fulfill({ status: 404, json: {} });
+    },
+  });
+  await page.getByText('门店商品资料（跨门店编辑）').click();
+  await expect(page.getByText('当前没有可管理的营业门店。')).toBeVisible();
+  await expect(page.getByLabel('管理门店')).toBeDisabled();
+  await expect(page.getByText('正在加载门店商品资料…')).toHaveCount(0);
+  expect(catalogCalls).toBe(0);
+});
+
+test('cross-store editor can retry a failed store scope request', async ({ page }) => {
+  let attempts = 0;
+  await setup(page, {
+    storesHandler: (route) => {
+      attempts += 1;
+      return attempts === 1
+        ? route.fulfill({ status: 500, json: {} })
+        : route.fulfill({ json: { stores: [store] } });
+    },
+    catalogHandler: (route) =>
+      route.fulfill({
+        json: { storeId: ids.store, offset: 0, limit: 30, hasMore: false, items: [] },
+      }),
+  });
+  await page.getByText('门店商品资料（跨门店编辑）').click();
+  const error = page.getByRole('alert').filter({ hasText: '无法读取总部门店范围' });
+  await expect(error).toBeVisible();
+  await error.getByRole('button', { name: '重试' }).click();
+  await expect(page.getByLabel('管理门店')).toHaveValue(ids.store);
+  await expect(page.getByText('当前门店暂无库存关联商品')).toBeVisible();
 });
