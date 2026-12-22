@@ -115,6 +115,7 @@ test('HQ store save cannot be dismissed or switched while in flight', async ({ p
   });
 
   await page.goto('/#/catalog');
+  await page.getByText('门店商品资料（跨门店编辑）').click();
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: /总部编辑商品/ });
   await expect(dialog).toBeVisible();
