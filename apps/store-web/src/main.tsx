@@ -185,7 +185,11 @@ function Shell({
             </div>
           </div>
         </header>
-        {storeStatus && <p className="store-status" role="status">{storeStatus}</p>}
+        {storeStatus && (
+          <p className="store-status" role="status">
+            {storeStatus}
+          </p>
+        )}
         {deniedModule && <RouteAccessNotice module={deniedModule} />}
         {current === 'dashboard' ? (
           <DashboardPanel token={token} me={me} currentStore={currentStore} />
