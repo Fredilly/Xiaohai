@@ -398,6 +398,8 @@ function HqStoreCatalogEditor({ token }: { token: string }) {
 
 function HqStoreCatalogSession({ token }: { token: string }) {
   const [stores, setStores] = useState<StaffStore[]>([]);
+  const [storesState, setStoresState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const [storesRetry, setStoresRetry] = useState(0);
   const [storeId, setStoreId] = useState('');
   const [items, setItems] = useState<StoreCatalogItem[]>([]);
   const [itemsState, setItemsState] = useState<'loading' | 'error' | 'ready'>('loading');
@@ -424,19 +426,28 @@ function HqStoreCatalogSession({ token }: { token: string }) {
 
   useEffect(() => {
     let active = true;
+    setStoresState('loading');
     void loadHqStores(token)
       .then((result) => {
         if (!active) return;
-        setStores(result.stores);
-        setStoreId((current) => current || result.stores[0]?.id || '');
+        const activeStores = result.stores.filter((store) => store.operationalStatus === 'ACTIVE');
+        setStores(activeStores);
+        setStoreId((current) =>
+          activeStores.some((store) => store.id === current) ? current : (activeStores[0]?.id ?? ''),
+        );
+        setStoresState('ready');
+        if (!activeStores.length) setStatus('当前没有可管理的营业门店。');
       })
       .catch(() => {
-        if (active) setStatus('无法读取总部门店范围');
+        if (active) {
+          setStoresState('error');
+          setStatus('无法读取总部门店范围');
+        }
       });
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, storesRetry]);
 
   useEffect(() => {
     if (!editing) return;
@@ -516,7 +527,7 @@ function HqStoreCatalogSession({ token }: { token: string }) {
         管理门店
         <select
           value={storeId}
-          disabled={editorBusy}
+          disabled={editorBusy || storesState !== 'ready' || !stores.length}
           onChange={(event) => {
             if (editorBusyRef.current) return;
             storeReadVersion.current++;
@@ -526,17 +537,24 @@ function HqStoreCatalogSession({ token }: { token: string }) {
             setItems([]);
           }}
         >
-          {stores
-            .filter((store) => store.operationalStatus === 'ACTIVE')
-            .map((store) => (
-              <option key={store.id} value={store.id}>
-                {store.name}
-              </option>
-            ))}
+          {stores.map((store) => (
+            <option key={store.id} value={store.id}>
+              {store.name}
+            </option>
+          ))}
         </select>
       </label>
       {status && <p role="status">{status}</p>}
-      {itemsState === 'loading' ? (
+      {storesState === 'loading' ? (
+        <p>正在加载总部门店范围…</p>
+      ) : storesState === 'error' ? (
+        <div role="alert" className="form-error">
+          无法读取总部门店范围。
+          <button type="button" onClick={() => setStoresRetry((value) => value + 1)}>
+            重试
+          </button>
+        </div>
+      ) : !storeId ? null : itemsState === 'loading' ? (
         <p>正在加载门店商品资料…</p>
       ) : itemsState === 'error' ? (
         <div role="alert" className="form-error">
