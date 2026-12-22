@@ -31,8 +31,11 @@ describe('Store dashboard authorized navigation', () => {
     expect(html).not.toContain('当前门店订单履约、自提核验');
     expect(metricButtonAttributes(html, '待履约')).toContain('disabled=""');
     expect(metricButtonAttributes(html, '进行中租借')).toContain('disabled=""');
-    expect(html).toContain('缺少 fulfillment.read');
-    expect(html).toContain('缺少 rental.read');
+    expect(html).toContain('暂无订单数据');
+    expect(html).toContain('暂无租借数据');
+    expect(html).not.toContain('M19 Store Web');
+    expect(html).not.toContain('Data Scope');
+    expect(html).not.toContain('安全边界');
   });
 
   it('exposes the same rental and fulfillment links as the authorized sidebar', () => {
