@@ -73,17 +73,13 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
       {
         label: '可售库存',
         value: summary.availableUnits,
-        detail:
-          summary.inventorySkus === null
-            ? '暂无库存数据'
-            : `${summary.inventorySkus} 个 SKU`,
+        detail: summary.inventorySkus === null ? '暂无库存数据' : `${summary.inventorySkus} 个 SKU`,
         target: 'inventory',
       },
       {
         label: '低库存',
         value: summary.lowStock,
-        detail:
-          summary.outOfStock === null ? '暂无库存数据' : `其中缺货 ${summary.outOfStock}`,
+        detail: summary.outOfStock === null ? '暂无库存数据' : `其中缺货 ${summary.outOfStock}`,
         target: 'operations',
       },
       {
@@ -98,8 +94,7 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
       {
         label: '进行中租借',
         value: summary.activeRentals,
-        detail:
-          summary.overdueRentals === null ? '暂无租借数据' : `逾期 ${summary.overdueRentals}`,
+        detail: summary.overdueRentals === null ? '暂无租借数据' : `逾期 ${summary.overdueRentals}`,
         target: 'rental',
       },
     ],
