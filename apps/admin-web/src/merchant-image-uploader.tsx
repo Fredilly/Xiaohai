@@ -6,6 +6,10 @@ import {
   uploadHqDraftProductImage,
 } from './catalog-api';
 
+export function isHqGalleryStatus(status: string): boolean {
+  return status === 'DRAFT' || status === 'ACTIVE';
+}
+
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const allowed = ['image/jpeg', 'image/png', 'image/webp'];
 
@@ -90,6 +94,8 @@ export function HqProductImageUploader({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [galleryReady, setGalleryReady] = useState(false);
+  const [activeProduct, setActiveProduct] = useState(false);
+  const [confirmedImpact, setConfirmedImpact] = useState(false);
   const [images, setImages] = useState<MerchantProductGallery['images']>([]);
   const [coverImageId, setCoverImageId] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
@@ -102,9 +108,10 @@ export function HqProductImageUploader({
     void getHqProductGallery(token, productId)
       .then((gallery) => {
         if (!active) return;
-        if (gallery.productId !== productId || gallery.productStatus !== 'DRAFT') {
-          throw new Error('商品已上架或图库身份已变化，请刷新商品列表');
+        if (gallery.productId !== productId || !isHqGalleryStatus(gallery.productStatus)) {
+          throw new Error('商品状态或图库身份已变化，请刷新商品列表');
         }
+        setActiveProduct(gallery.productStatus === 'ACTIVE');
         setVersion(gallery.productVersion);
         setImages(gallery.images);
         setCoverImageId(gallery.images.find((image) => image.url === gallery.coverUrl)?.id ?? null);
@@ -124,6 +131,7 @@ export function HqProductImageUploader({
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file || uploading || saving || !galleryReady || changed) return;
+    if (activeProduct && !confirmedImpact) return;
     if (file.size === 0 || file.size > MAX_PHOTO_BYTES || !allowed.includes(file.type)) {
       setMessage('请选择 2 MB 以内的 JPG、PNG 或 WebP 图片。');
       if (fileRef.current) fileRef.current.value = '';
@@ -143,9 +151,10 @@ export function HqProductImageUploader({
       });
       setVersion(uploaded.productVersion);
       const gallery = await getHqProductGallery(token, productId);
-      if (gallery.productId !== productId || gallery.productStatus !== 'DRAFT') {
+      if (gallery.productId !== productId || !isHqGalleryStatus(gallery.productStatus)) {
         throw new Error('商品图库状态已变化，请关闭并刷新商品列表');
       }
+      setActiveProduct(gallery.productStatus === 'ACTIVE');
       setVersion(gallery.productVersion);
       setImages(gallery.images);
       setCoverImageId(gallery.images.find((image) => image.url === gallery.coverUrl)?.id ?? null);
@@ -171,7 +180,8 @@ export function HqProductImageUploader({
 
   async function saveGallery() {
     if (!galleryReady || !changed || uploading || saving) return;
-    if (images.length && !coverImageId) {
+    if (activeProduct && !confirmedImpact) return;
+    if ((activeProduct || images.length) && !coverImageId) {
       setMessage('请选择一张主图后再保存。');
       return;
     }
@@ -185,7 +195,7 @@ export function HqProductImageUploader({
         imageIds: images.map((image) => image.id),
         coverImageId,
       });
-      if (gallery.productId !== productId || gallery.productStatus !== 'DRAFT') {
+      if (gallery.productId !== productId || !isHqGalleryStatus(gallery.productStatus)) {
         throw new Error('商品图库状态已变化，请重新加载');
       }
       setVersion(gallery.productVersion);
@@ -201,14 +211,32 @@ export function HqProductImageUploader({
   return (
     <section className="catalog-correction-form">
       <h3>上传与管理商品图片</h3>
-      <p>仅对未上架草稿开放。图库关联总部与门店共用的商品，修改后须刷新查看最新版本。</p>
+      <p>仅总部可管理已上架商品的图片。图库为总部与门店共享，修改后须刷新查看最新版本。</p>
+      {activeProduct && (
+        <label>
+          <input
+            type="checkbox"
+            checked={confirmedImpact}
+            disabled={uploading || saving}
+            onChange={(event) => setConfirmedImpact(event.target.checked)}
+          />
+          我确认此图库修改会影响所有关联门店和公开商品页面。
+        </label>
+      )}
       <label>
         选择实拍图片
         <input
           ref={fileRef}
           type="file"
           accept="image/jpeg,image/png,image/webp"
-          disabled={!galleryReady || uploading || saving || changed || images.length >= 8}
+          disabled={
+            !galleryReady ||
+            uploading ||
+            saving ||
+            changed ||
+            images.length >= 8 ||
+            (activeProduct && !confirmedImpact)
+          }
           onChange={(event) => void upload(event)}
         />
       </label>
@@ -278,7 +306,9 @@ export function HqProductImageUploader({
       <div className="meiping-store-actions">
         <button
           type="button"
-          disabled={!changed || !galleryReady || uploading || saving}
+          disabled={
+            !changed || !galleryReady || uploading || saving || (activeProduct && !confirmedImpact)
+          }
           onClick={() => void saveGallery()}
         >
           {saving ? '保存中…' : '保存图库调整'}
