@@ -29,6 +29,7 @@ export function HqDashboard({ token, me, modules }: Props) {
   const [summary, setSummary] = useState<HqDashboardSummary>(emptySummary);
   const [failures, setFailures] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
   const failureNames: Record<string, string> = {
     stores: '门店',
     inventory: '库存',
@@ -39,6 +40,7 @@ export function HqDashboard({ token, me, modules }: Props) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setSummary(emptySummary);
     setFailures([]);
 
     async function load() {
@@ -108,56 +110,23 @@ export function HqDashboard({ token, me, modules }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [permissions, token]);
+  }, [permissions, refreshKey, token]);
+
+  const canReadStores = permissions.has('stores.read');
+  const canReadInventory = permissions.has('inventory.read');
+  const canReadRentals = permissions.has('rental.read');
+  const canReadFulfillment = permissions.has('fulfillment.read');
+  const links = modules.filter((item) => item.key !== 'dashboard');
 
   return (
     <>
-      <section className="hero">
-        <div>
-          <span className="badge">运营概览</span>
-          <h2>今天需要关注什么</h2>
-          <p>汇总当前账号可查看的门店、库存、租借与履约数据。</p>
-        </div>
-        <div className="hero-note">{me.staff.loginIdentifier}</div>
-      </section>
-
-      <section className="panel dashboard-attention">
-        <h3>待处理事项</h3>
-        {loading && <p>正在读取授权范围内的运营数据…</p>}
-        {failures.length > 0 && (
-          <p role="alert">
-            部分数据暂时无法读取：{failures.map((name) => failureNames[name] ?? name).join('、')}
-          </p>
-        )}
-        <div className="attention-list">
-          <Attention
-            label="待处理履约"
-            value={summary.pendingFulfillmentCount}
-            target="fulfillment"
-            enabled={permissions.has('fulfillment.read')}
-          />
-          <Attention
-            label="逾期租借"
-            value={summary.overdueRentalCount}
-            target="rental"
-            enabled={permissions.has('rental.read')}
-          />
-        </div>
-      </section>
-
-      <section className="panel">
-        <h3>运营概况</h3>
-        <div className="dashboard-metrics">
-          <Metric label="可见门店" value={summary.storeCount} />
-          <Metric label="库存 SKU" value={summary.inventorySkuCount} />
-          <Metric label="可用库存" value={summary.inventoryAvailable} />
-          <Metric label="进行中租借" value={summary.activeRentalCount} />
-        </div>
-      </section>
       <section className="panel">
         <h3>工作入口</h3>
+        <p className="muted">
+          这里只显示当前账号可使用的功能。如找不到所需功能，请退出并切换到已授权的账号，或联系管理员。
+        </p>
         <div className="dashboard-links">
-          {modules.slice(1).map((item) => (
+          {links.map((item) => (
             <button
               key={item.key}
               onClick={() => {
@@ -169,6 +138,57 @@ export function HqDashboard({ token, me, modules }: Props) {
           ))}
         </div>
       </section>
+      {(canReadStores || canReadInventory || canReadRentals || canReadFulfillment) && (
+        <>
+          {loading && <p role="status">正在读取运营数据…</p>}
+          {failures.length > 0 && (
+            <section className="panel" role="alert">
+              <p>
+                部分数据暂时无法读取：{failures.map((name) => failureNames[name] ?? name).join('、')}
+              </p>
+              <button onClick={() => setRefreshKey((value) => value + 1)}>重试</button>
+            </section>
+          )}
+          {(canReadRentals || canReadFulfillment) && (
+            <section className="panel dashboard-attention">
+              <h3>待处理事项</h3>
+              <div className="attention-list">
+                <Attention
+                  label="待处理履约"
+                  value={loading ? null : summary.pendingFulfillmentCount}
+                  target="fulfillment"
+                  enabled={canReadFulfillment}
+                />
+                <Attention
+                  label="逾期租借"
+                  value={loading ? null : summary.overdueRentalCount}
+                  target="rental"
+                  enabled={canReadRentals}
+                />
+              </div>
+            </section>
+          )}
+          {(canReadStores || canReadInventory || canReadRentals) && (
+            <section className="panel">
+              <h3>运营概况</h3>
+              <div className="dashboard-metrics">
+                {canReadStores && (
+                  <Metric label="可见门店" value={loading ? null : summary.storeCount} />
+                )}
+                {canReadInventory && (
+                  <>
+                    <Metric label="库存 SKU" value={loading ? null : summary.inventorySkuCount} />
+                    <Metric label="可用库存" value={loading ? null : summary.inventoryAvailable} />
+                  </>
+                )}
+                {canReadRentals && (
+                  <Metric label="进行中租借" value={loading ? null : summary.activeRentalCount} />
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      )}
     </>
   );
 }
@@ -178,7 +198,6 @@ function Metric({ label, value }: { label: string; value: number | null }) {
     <div className="dashboard-metric">
       <strong>{value === null ? '—' : value}</strong>
       <span>{label}</span>
-      {value === null && <small>暂无可用数据</small>}
     </div>
   );
 }

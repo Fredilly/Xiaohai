@@ -16,7 +16,7 @@ import { HqSupportManager } from './hq-support-manager';
 import { StaffAdminManager } from './staff-admin-manager';
 import { SystemManager } from './system-manager';
 import { getStaffMe, loginStaff } from './staff-auth';
-import { visibleAdminModules } from './mock-data';
+import { resolveAdminRoute, visibleAdminModules } from './mock-data';
 import { NavIcon } from './nav-icon';
 import { MeipingPreflightManager } from './meiping-preflight-manager';
 
@@ -88,11 +88,9 @@ function Shell({
     return () => window.removeEventListener('hashchange', sync);
   }, []);
   const visibleModules = useMemo(() => visibleAdminModules(me.permissions), [me.permissions]);
-  const module = useMemo(
-    () => visibleModules.find((item) => item.key === active) ?? visibleModules[0]!,
-    [active, visibleModules],
-  );
-  const current = visibleModules.some((item) => item.key === active) ? active : module.key;
+  const route = resolveAdminRoute(visibleModules, active);
+  const module = route.kind === 'allowed' ? route.module : undefined;
+  const current = module?.key;
   const groups = [
     { label: '概览', keys: ['dashboard'] },
     {
@@ -148,16 +146,36 @@ function Shell({
         <header>
           <div>
             <span className="eyebrow">
-              总部运营 / {groups.find((group) => group.keys.includes(current))?.label}
+              总部运营
+              {current && ` / ${groups.find((group) => group.keys.includes(current))?.label ?? ''}`}
             </span>
-            <h1>{module.label}</h1>
+            <h1>{module?.label ?? '功能不可用'}</h1>
           </div>
           <div className="staff-chip">
             <span>{me.staff.loginIdentifier}</span>
             <button onClick={onLogout}>退出</button>
           </div>
         </header>
-        {current === 'dashboard' ? (
+        {!module ? (
+          <section className="panel">
+            <h2>{route.kind === 'denied' ? '当前账号没有此功能的权限' : '此功能不存在'}</h2>
+            <p>
+              {route.kind === 'denied'
+                ? '请切换到有相应权限的账号，或联系管理员。'
+                : '请从工作台或功能导航进入。'}
+            </p>
+            <div className="button-row">
+              <button
+                onClick={() => {
+                  window.location.hash = '#/dashboard';
+                }}
+              >
+                返回工作台
+              </button>
+              {route.kind === 'denied' && <button onClick={onLogout}>切换账号</button>}
+            </div>
+          </section>
+        ) : current === 'dashboard' ? (
           <HqDashboard token={token} me={me} modules={visibleModules} />
         ) : current === 'stores' ? (
           <HqOperationsManager token={token} me={me} mode="stores" />
