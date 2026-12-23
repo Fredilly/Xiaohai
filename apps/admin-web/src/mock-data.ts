@@ -142,3 +142,9 @@ export function visibleAdminModules(permissions: readonly string[]): ModulePrevi
         ].some((key) => permissions.includes(key))),
   );
 }
+
+export function resolveAdminRoute(modules: ModulePreview[], key: string) {
+  const module = modules.find((item) => item.key === key);
+  if (module) return { kind: 'allowed' as const, module };
+  return { kind: adminModules.some((item) => item.key === key) ? 'denied' : 'unknown' } as const;
+}
