@@ -378,3 +378,38 @@ test('inactive store history is read-only even for an active-store editor', asyn
   await expect(page.getByRole('button', { name: '载入已有批次' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '记录独立最终批准' })).toHaveCount(0);
 });
+
+test('store-scoped HQ accounts see an explicit notice for a restricted catalog route', async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem('staff_session_token', 'session'));
+  const requestedPaths: string[] = [];
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    requestedPaths.push(path);
+    if (path === '/api/v1/staff/me') {
+      return route.fulfill({
+        json: {
+          staff: { id: ids.staff, loginIdentifier: 'limited@example.com' },
+          permissions: ['stores.read'],
+          dataScopes: [{ type: 'STORE', id: ids.active }],
+        },
+      });
+    }
+    if (path === '/api/v1/staff/stores') {
+      return route.fulfill({
+        json: { stores: [store(ids.active, 'EAST', '东门店', 'ACTIVE')] },
+      });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/#/catalog');
+  await expect(page.getByRole('alert')).toContainText('当前账号没有此功能的访问权限');
+  await expect(page.getByText('可见门店')).toBeVisible();
+  await expect(page.getByText('库存 SKU')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '图书 / 商品' })).toHaveCount(0);
+  await page.getByRole('button', { name: '返回工作台' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const allowedPaths = ['/api/v1/staff/me', '/api/v1/staff/stores'];
+  expect(requestedPaths.every((path) => allowedPaths.includes(path))).toBe(true);
+});
