@@ -81,13 +81,16 @@ export const storeModules: StoreModule[] = [
 ];
 
 export function visibleStoreModules(permissions: readonly string[]): StoreModule[] {
+  // Catalog editing also loads the inventory-gated store catalog read model.
   return storeModules.filter((item) =>
     item.key === 'catalog-corrections'
       ? permissions.includes('stores.read') &&
         ((permissions.includes('inventory.read') && permissions.includes('inventory.stocktake')) ||
           permissions.includes('catalog.correction.review'))
       : item.key === 'catalog'
-        ? permissions.includes('catalog.edit') && permissions.includes('stores.read')
+        ? permissions.includes('catalog.edit') &&
+          permissions.includes('stores.read') &&
+          permissions.includes('inventory.read')
         : item.key === 'meiping'
           ? (permissions.includes('inventory.receive') &&
               permissions.includes('inventory.stocktake')) ||
