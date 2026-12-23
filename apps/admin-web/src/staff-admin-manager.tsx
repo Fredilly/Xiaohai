@@ -254,10 +254,11 @@ export function StaffAdminManager({
     }
   }
 
-  const permissionDirectory = permissions.map(
-    (permission) => permission.displayName || permission.key,
-  );
+  const permissionDirectory = permissions.map((p) => p.displayName || p.key);
   const permissionText = permissionDirectory.join(' · ') || t('暂无');
+  const staffTitle = detail ? `${t('员工详情 ·')} ${detail.loginIdentifier}` : '';
+  const scopeHelp = t('门店岗位只能勾选获授权门店；服务端会拒绝总部权限与门店范围混用。');
+  const createHelp = t('新账号创建后，需要分配角色与授权范围才能使用相应功能。');
 
   return (
     <>
@@ -294,7 +295,7 @@ export function StaffAdminManager({
             </label>
             <button>{t('创建员工账号')}</button>
           </form>
-          <p className="muted">{t('新账号创建后，需要分配角色与授权范围才能使用相应功能。')}</p>
+          <p className="muted">{createHelp}</p>
         </section>
       )}
 
@@ -333,7 +334,7 @@ export function StaffAdminManager({
 
       {detail && (
         <section className="panel">
-          <h3>{t('员工详情 ·')} {detail.loginIdentifier}</h3>
+          <h3>{staffTitle}</h3>
           <div className="context">
             <details>
               <summary>{t('账号编号')}</summary>
@@ -443,9 +444,7 @@ export function StaffAdminManager({
                 </fieldset>
                 <fieldset>
                   <legend>{t('指定门店')}</legend>
-                  <p className="muted">
-                    {t('门店岗位只能勾选获授权门店；服务端会拒绝总部权限与门店范围混用。')}
-                  </p>
+                  <p className="muted">{scopeHelp}</p>
                   {manageableStores.map((store) => (
                     <label key={store.id}>
                       <input
