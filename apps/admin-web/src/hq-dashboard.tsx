@@ -29,6 +29,13 @@ export function HqDashboard({ token, me, modules }: Props) {
   const [summary, setSummary] = useState<HqDashboardSummary>(emptySummary);
   const [failures, setFailures] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retryKey, setRetryKey] = useState(0);
+  const canViewStores = permissions.has('stores.read');
+  const canViewInventory = permissions.has('inventory.read');
+  const canViewRentals = permissions.has('rental.read');
+  const canViewFulfillment = permissions.has('fulfillment.read');
+  const hasMetrics = canViewStores || canViewInventory || canViewRentals;
+  const hasAttention = canViewRentals || canViewFulfillment;
   const failureNames: Record<string, string> = {
     stores: '门店',
     inventory: '库存',
@@ -39,6 +46,7 @@ export function HqDashboard({ token, me, modules }: Props) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setSummary(emptySummary);
     setFailures([]);
 
     async function load() {
@@ -108,52 +116,64 @@ export function HqDashboard({ token, me, modules }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [permissions, token]);
+  }, [permissions, token, retryKey]);
 
   return (
     <>
       <section className="hero">
         <div>
-          <span className="badge">运营概览</span>
           <h2>今天需要关注什么</h2>
-          <p>汇总当前账号可查看的门店、库存、租借与履约数据。</p>
+          <p>这里只显示当前账号可以查看的运营数据和功能。</p>
+          <p>如需其他功能，请联系管理员确认账号权限。</p>
         </div>
-        <div className="hero-note">{me.staff.loginIdentifier}</div>
       </section>
 
-      <section className="panel dashboard-attention">
-        <h3>待处理事项</h3>
-        {loading && <p>正在读取授权范围内的运营数据…</p>}
-        {failures.length > 0 && (
+      {(hasMetrics || hasAttention) && loading && <p role="status">正在读取运营数据…</p>}
+      {failures.length > 0 && (
+        <section className="panel">
           <p role="alert">
             部分数据暂时无法读取：{failures.map((name) => failureNames[name] ?? name).join('、')}
           </p>
-        )}
-        <div className="attention-list">
-          <Attention
-            label="待处理履约"
-            value={summary.pendingFulfillmentCount}
-            target="fulfillment"
-            enabled={permissions.has('fulfillment.read')}
-          />
-          <Attention
-            label="逾期租借"
-            value={summary.overdueRentalCount}
-            target="rental"
-            enabled={permissions.has('rental.read')}
-          />
-        </div>
-      </section>
+          <button onClick={() => setRetryKey((value) => value + 1)}>重试</button>
+        </section>
+      )}
 
-      <section className="panel">
-        <h3>运营概况</h3>
-        <div className="dashboard-metrics">
-          <Metric label="可见门店" value={summary.storeCount} />
-          <Metric label="库存 SKU" value={summary.inventorySkuCount} />
-          <Metric label="可用库存" value={summary.inventoryAvailable} />
-          <Metric label="进行中租借" value={summary.activeRentalCount} />
-        </div>
-      </section>
+      {hasAttention && (
+        <section className="panel dashboard-attention">
+          <h3>待处理事项</h3>
+          <div className="attention-list">
+            <Attention
+              label="待处理履约"
+              value={summary.pendingFulfillmentCount}
+              target="fulfillment"
+              enabled={canViewFulfillment}
+            />
+            <Attention
+              label="逾期租借"
+              value={summary.overdueRentalCount}
+              target="rental"
+              enabled={canViewRentals}
+            />
+          </div>
+        </section>
+      )}
+
+      {hasMetrics && (
+        <section className="panel">
+          <h3>运营概况</h3>
+          <div className="dashboard-metrics">
+            {canViewStores && <Metric label="可见门店" value={summary.storeCount} />}
+            {canViewInventory && (
+              <>
+                <Metric label="库存 SKU" value={summary.inventorySkuCount} />
+                <Metric label="可用库存" value={summary.inventoryAvailable} />
+              </>
+            )}
+            {canViewRentals && <Metric label="进行中租借" value={summary.activeRentalCount} />}
+          </div>
+        </section>
+      )}
+      {!hasMetrics && !hasAttention && <p>当前账号没有运营数据查看权限。</p>}
       <section className="panel">
         <h3>工作入口</h3>
         <div className="dashboard-links">

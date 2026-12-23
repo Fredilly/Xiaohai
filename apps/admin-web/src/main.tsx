@@ -16,7 +16,7 @@ import { HqSupportManager } from './hq-support-manager';
 import { StaffAdminManager } from './staff-admin-manager';
 import { SystemManager } from './system-manager';
 import { getStaffMe, loginStaff } from './staff-auth';
-import { visibleAdminModules } from './mock-data';
+import { adminModules, visibleAdminModules } from './mock-data';
 import { NavIcon } from './nav-icon';
 import { MeipingPreflightManager } from './meiping-preflight-manager';
 
@@ -157,6 +157,23 @@ function Shell({
             <button onClick={onLogout}>退出</button>
           </div>
         </header>
+        {current !== active && (
+          <section className="panel" role="alert">
+            <h2>无法打开此功能</h2>
+            <p>
+              {adminModules.some((item) => item.key === active)
+                ? '当前账号没有此功能的访问权限。请联系管理员确认权限，或退出后使用其他授权账号登录。'
+                : '此页面不存在，请返回工作台。'}
+            </p>
+            <button
+              onClick={() => {
+                window.location.hash = '#/dashboard';
+              }}
+            >
+              返回工作台
+            </button>
+          </section>
+        )}
         {current === 'dashboard' ? (
           <HqDashboard token={token} me={me} modules={visibleModules} />
         ) : current === 'stores' ? (
