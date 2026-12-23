@@ -50,19 +50,19 @@ function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
     <main className="login-page">
       <section className="login-card">
         <LanguageSelector />
-        <div className="brand-mark">{t("小海童话 · 总部")}</div>
-        <h1>{t("总部运营后台")}</h1>
-        <p className="muted">{t("统一管理门店、商品与日常运营。")}</p>
+        <div className="brand-mark">{t('小海童话 · 总部')}</div>
+        <h1>{t('总部运营后台')}</h1>
+        <p className="muted">{t('统一管理门店、商品与日常运营。')}</p>
         <form onSubmit={(e) => void submit(e)}>
           <label>
-            {t("登录账号")}
+            {t('登录账号')}
             <input name="loginIdentifier" required minLength={3} />
           </label>
           <label>
-            {t("密码")}
+            {t('密码')}
             <input name="password" type="password" required minLength={8} />
           </label>
-          <button disabled={busy}>{busy ? t("登录中…") : t("登录后台")}</button>
+          <button disabled={busy}>{busy ? t('登录中…') : t('登录后台')}</button>
         </form>
         {status && (
           <p className="form-error" role="alert">
@@ -98,9 +98,9 @@ function Shell({
   );
   const current = visibleModules.some((item) => item.key === active) ? active : module.key;
   const groups = [
-    { label: t("概览"), keys: ['dashboard'] },
+    { label: '概览', keys: ['dashboard'] },
     {
-      label: t("业务"),
+      label: '业务',
       keys: [
         'stores',
         'catalog',
@@ -112,23 +112,23 @@ function Shell({
         'fulfillment',
       ],
     },
-    { label: t("内容"), keys: ['content', 'ai', 'cms'] },
-    { label: t("商业"), keys: ['franchise', 'payments', 'commission', 'finance'] },
-    { label: t("系统"), keys: ['staff', 'system'] },
+    { label: '内容', keys: ['content', 'ai', 'cms'] },
+    { label: '商业', keys: ['franchise', 'payments', 'commission', 'finance'] },
+    { label: '系统', keys: ['staff', 'system'] },
   ];
 
   return (
     <div className="shell">
       <aside>
         <div className="brand">
-          <strong>{t("小海童话")}</strong>
-          <span>{t("总部运营后台")}</span>
+          <strong>{t('小海童话')}</strong>
+          <span>{t('总部运营后台')}</span>
         </div>
-        <nav aria-label={t("总部功能导航")}>
+        <nav aria-label={t('总部功能导航')}>
           {groups.map((group) => {
             const items = visibleModules.filter((item) => group.keys.includes(item.key));
             return items.length ? (
-              <div className="nav-group" key={t(group.label)}>
+              <div className="nav-group" key={group.label}>
                 <span className="nav-group-title">{t(group.label)}</span>
                 {items.map((item) => (
                   <button
@@ -152,14 +152,15 @@ function Shell({
         <header>
           <div>
             <span className="eyebrow">
-              {t("总部运营 /")} {t(groups.find((group) => group.keys.includes(current))?.label ?? '')}
+              {t('总部运营 /')}{' '}
+              {t(groups.find((group) => group.keys.includes(current))?.label ?? '')}
             </span>
             <h1>{t(module.label)}</h1>
           </div>
           <div className="staff-chip">
             <LanguageSelector />
             <span>{me.staff.loginIdentifier}</span>
-            <button onClick={onLogout}>{t("退出")}</button>
+            <button onClick={onLogout}>{t('退出')}</button>
           </div>
         </header>
         {current === 'dashboard' ? (
@@ -207,7 +208,7 @@ function Shell({
         ) : current === 'commission' ? (
           <CommissionManager token={token} />
         ) : (
-          <Preview title={t(module.label)} description={module.description} me={me} />
+          <Preview title={module.label} description={module.description} me={me} />
         )}
       </main>
     </div>
@@ -227,7 +228,7 @@ function Preview({
   return (
     <section className="panel preview">
       <span className="badge">暂未开放</span>
-      <h2>{title}</h2>
+      <h2>{t(title)}</h2>
       <p>{description}</p>
       <div className="empty-state">
         <strong>当前版本暂无可用操作</strong>
@@ -237,16 +238,16 @@ function Preview({
         <div className="context">
           <p>可用权限：{me.permissions.length} 项</p>
           <p>
-            {t("授权范围：")}{' '}
+            {t('授权范围：')}{' '}
             {me.dataScopes
               .map((scope) =>
                 scope.type === 'GLOBAL'
-                  ? t("全部数据")
+                  ? t('全部数据')
                   : scope.type === 'STORE'
-                    ? t("指定门店")
-                    : t("指定区域"),
+                    ? t('指定门店')
+                    : t('指定区域'),
               )
-              .join(' · ') || t("暂无")}
+              .join(' · ') || t('暂无')}
           </p>
         </div>
       )}
@@ -310,16 +311,16 @@ function App() {
     setMe(null);
   };
   if (!token) return <Login onSignedIn={setToken} />;
-  if (checking) return <main className="login-page">{t("正在确认登录状态…")}</main>;
+  if (checking) return <main className="login-page">{t('正在确认登录状态…')}</main>;
   if (!me && authError)
     return (
       <main className="login-page">
         <section className="login-card">
-          <h1>{t("暂时无法进入后台")}</h1>
-          <p>{t("无法确认登录状态，请检查网络后重试。")}</p>
+          <h1>{t('暂时无法进入后台')}</h1>
+          <p>{t('无法确认登录状态，请检查网络后重试。')}</p>
           <div className="button-row">
-            <button onClick={() => setRetryKey((value) => value + 1)}>{t("重试")}</button>
-            <button onClick={logout}>{t("退出登录")}</button>
+            <button onClick={() => setRetryKey((value) => value + 1)}>{t('重试')}</button>
+            <button onClick={logout}>{t('退出登录')}</button>
           </div>
         </section>
       </main>
