@@ -257,53 +257,53 @@ export function StaffAdminManager({
   return (
     <>
       <section className="panel">
-        <span className="badge">{t("员工管理")}</span>
-        <h2>{t("员工与权限")}</h2>
-        <p>{t("管理员工账号、角色与授权范围。当前账号无法修改自身的关键权限。")}</p>
+        <span className="badge">{t('员工管理')}</span>
+        <h2>{t('员工与权限')}</h2>
+        <p>{t('管理员工账号、角色与授权范围。当前账号无法修改自身的关键权限。')}</p>
         <form className="ops-form compact-form" onSubmit={(event) => void submit(event)}>
-          <input name="q" maxLength={120} placeholder={t("登录账号搜索")} />
+          <input name="q" maxLength={120} placeholder={t('登录账号搜索')} />
           <select name="enabled" defaultValue="">
-            <option value="">{t("全部状态")}</option>
-            <option value="true">{t("启用")}</option>
-            <option value="false">{t("停用")}</option>
+            <option value="">{t('全部状态')}</option>
+            <option value="true">{t('启用')}</option>
+            <option value="false">{t('停用')}</option>
           </select>
-          <button>{t("筛选")}</button>
+          <button>{t('筛选')}</button>
         </form>
         <p>{t(status)}</p>
       </section>
 
       {canManage && (
         <section className="panel">
-          <h3>{t("创建员工账号")}</h3>
+          <h3>{t('创建员工账号')}</h3>
           <form className="ops-form" onSubmit={(event) => void createAccount(event)}>
             <label>
-              {t("登录账号")}
+              {t('登录账号')}
               <input name="loginIdentifier" required minLength={3} maxLength={120} />
             </label>
             <label>
-              {t("初始密码")}
+              {t('初始密码')}
               <input name="password" type="password" required minLength={12} maxLength={128} />
             </label>
             <label>
-              <input name="enabled" type="checkbox" defaultChecked /> {t("创建后立即启用")}
+              <input name="enabled" type="checkbox" defaultChecked /> {t('创建后立即启用')}
             </label>
-            <button>{t("创建员工账号")}</button>
+            <button>{t('创建员工账号')}</button>
           </form>
-          <p className="muted">{t("新账号创建后，需要分配角色与授权范围才能使用相应功能。")}</p>
+          <p className="muted">{t('新账号创建后，需要分配角色与授权范围才能使用相应功能。')}</p>
         </section>
       )}
 
       <section className="panel">
-        <h3>{t("员工账号")}</h3>
+        <h3>{t('员工账号')}</h3>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>{t("登录账号")}</th>
-                <th>{t("状态")}</th>
-                <th>{t("角色")}</th>
-                <th>{t("授权范围")}</th>
-                <th>{t("操作")}</th>
+                <th>{t('登录账号')}</th>
+                <th>{t('状态')}</th>
+                <th>{t('角色')}</th>
+                <th>{t('授权范围')}</th>
+                <th>{t('操作')}</th>
               </tr>
             </thead>
             <tbody>
@@ -312,38 +312,47 @@ export function StaffAdminManager({
                   <td>
                     <strong>{account.loginIdentifier}</strong>
                   </td>
-                  <td>{account.enabled ? t("启用") : t("停用")}</td>
-                  <td>{account.roles.map((role) => role.key).join(' · ') || t("无")}</td>
+                  <td>{account.enabled ? t('启用') : t('停用')}</td>
+                  <td>{account.roles.map((role) => role.key).join(' · ') || t('无')}</td>
                   <td>{formatScopes(account.dataScopes, t)}</td>
                   <td>
-                    <button onClick={() => void open(account.id)}>{t("查看详情")}</button>
+                    <button onClick={() => void open(account.id)}>{t('查看详情')}</button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        {!staff.length && <p>{t("当前筛选条件下没有员工账号。")}</p>}
+        {!staff.length && <p>{t('当前筛选条件下没有员工账号。')}</p>}
       </section>
 
       {detail && (
         <section className="panel">
-          <h3>{t("员工详情 ·")} {detail.loginIdentifier}</h3>
+          <h3>{t('员工详情 ·')} {detail.loginIdentifier}</h3>
           <div className="context">
             <details>
-              <summary>{t("账号编号")}</summary>
+              <summary>{t('账号编号')}</summary>
               <code>{detail.id}</code>
             </details>
-            <p>{t("状态：")}{detail.enabled ? t("启用") : t("停用")}</p>
-            <p>{t("角色：")}{detail.roles.map((role) => role.key).join(' · ') || t("无")}</p>
-            <p>{t("授权范围：")}{formatScopes(detail.dataScopes, t)}</p>
+            <p>
+              {t('状态：')}
+              {detail.enabled ? t('启用') : t('停用')}
+            </p>
+            <p>
+              {t('角色：')}
+              {detail.roles.map((role) => role.key).join(' · ') || t('无')}
+            </p>
+            <p>
+              {t('授权范围：')}
+              {formatScopes(detail.dataScopes, t)}
+            </p>
             <details>
-              <summary>{t("查看授权对象编号")}</summary>
-              <code>{scopeLines(detail.dataScopes) || t("无")}</code>
+              <summary>{t('查看授权对象编号')}</summary>
+              <code>{scopeLines(detail.dataScopes) || t('无')}</code>
             </details>
             <p>
-              {t("最近登录：")}
-              {detail.lastLoginAt ? new Date(detail.lastLoginAt).toLocaleString() : t("无")}
+              {t('最近登录：')}
+              {detail.lastLoginAt ? new Date(detail.lastLoginAt).toLocaleString() : t('无')}
             </p>
           </div>
 
@@ -354,19 +363,19 @@ export function StaffAdminManager({
                   disabled={detail.id === currentStaffId && detail.enabled}
                   onClick={() => void toggleEnabled()}
                 >
-                  {detail.enabled ? t("停用账号") : t("启用账号")}
+                  {detail.enabled ? t('停用账号') : t('启用账号')}
                 </button>
                 {detail.id === currentStaffId && (
-                  <small>{t("当前登录账号禁止自我停用 / 自改 Role / 自改 Scope。")}</small>
+                  <small>{t('当前登录账号禁止自我停用 / 自改 Role / 自改 Scope。')}</small>
                 )}
               </div>
 
               <form className="ops-form" onSubmit={(event) => void resetPassword(event)}>
                 <label>
-                  {t("新密码")}
+                  {t('新密码')}
                   <input name="password" type="password" required minLength={12} maxLength={128} />
                 </label>
-                <button>{t("重置密码")}</button>
+                <button>{t('重置密码')}</button>
               </form>
 
               <form
@@ -374,7 +383,7 @@ export function StaffAdminManager({
                 className="ops-form"
                 onSubmit={(event) => void saveRoles(event)}
               >
-                <strong>{t("角色")}</strong>
+                <strong>{t('角色')}</strong>
                 {roles.map((role) => (
                   <label key={role.id}>
                     <input
@@ -387,7 +396,7 @@ export function StaffAdminManager({
                     {role.displayName} ({role.key})
                   </label>
                 ))}
-                <button disabled={detail.id === currentStaffId}>{t("更新角色")}</button>
+                <button disabled={detail.id === currentStaffId}>{t('更新角色')}</button>
               </form>
 
               <form
@@ -396,7 +405,7 @@ export function StaffAdminManager({
                 onSubmit={(event) => void saveScopes(event)}
               >
                 <fieldset>
-                  <legend>{t("授权范围类型")}</legend>
+                  <legend>{t('授权范围类型')}</legend>
                   <label>
                     <input
                       type="radio"
@@ -405,7 +414,7 @@ export function StaffAdminManager({
                       defaultChecked={detail.dataScopes.some((scope) => scope.type === 'GLOBAL')}
                       disabled={detail.id === currentStaffId}
                     />
-                    {t("总部全局范围（仅用于总部岗位）")}
+                    {t('总部全局范围（仅用于总部岗位）')}
                   </label>
                   <label>
                     <input
@@ -418,7 +427,7 @@ export function StaffAdminManager({
                       }
                       disabled={detail.id === currentStaffId}
                     />
-                    {t("指定门店范围")}
+                    {t('指定门店范围')}
                   </label>
                   <label>
                     <input
@@ -430,13 +439,13 @@ export function StaffAdminManager({
                       )}
                       disabled={detail.id === currentStaffId}
                     />
-                    {t("区域 / 加盟商高级范围")}
+                    {t('区域 / 加盟商高级范围')}
                   </label>
                 </fieldset>
                 <fieldset>
-                  <legend>{t("指定门店")}</legend>
+                  <legend>{t('指定门店')}</legend>
                   <p className="muted">
-                    {t("门店岗位只能勾选获授权门店；服务端会拒绝总部权限与门店范围混用。")}
+                    {t('门店岗位只能勾选获授权门店；服务端会拒绝总部权限与门店范围混用。')}
                   </p>
                   {manageableStores.map((store) => (
                     <label key={store.id}>
@@ -452,10 +461,10 @@ export function StaffAdminManager({
                       {store.name}
                     </label>
                   ))}
-                  {!manageableStores.length && <p>{t("暂无可选择的门店，请刷新后重试。")}</p>}
+                  {!manageableStores.length && <p>{t('暂无可选择的门店，请刷新后重试。')}</p>}
                 </fieldset>
                 <label>
-                  {t("区域 / 加盟商高级范围（每行一个）")}
+                  {t('区域 / 加盟商高级范围（每行一个）')}
                   <textarea
                     name="dataScopes"
                     defaultValue={scopeLines(
@@ -464,10 +473,10 @@ export function StaffAdminManager({
                     disabled={detail.id === currentStaffId}
                     placeholder={'REGION:00000000-0000-4000-8000-000000000000'}
                   />
-                  <small>{t("仅在选择高级范围时读取；不得填写 GLOBAL 或 STORE。")}</small>
+                  <small>{t('仅在选择高级范围时读取；不得填写 GLOBAL 或 STORE。')}</small>
                 </label>
                 {scopeStatus && <p role="status">{t(scopeStatus)}</p>}
-                <button disabled={detail.id === currentStaffId}>{t("保存授权范围")}</button>
+                <button disabled={detail.id === currentStaffId}>{t('保存授权范围')}</button>
               </form>
             </>
           )}
@@ -475,12 +484,12 @@ export function StaffAdminManager({
       )}
 
       <section className="panel">
-        <h3>{t("角色与权限")}</h3>
+        <h3>{t('角色与权限')}</h3>
         {canManage && (
           <form className="ops-form" onSubmit={(event) => void createRole(event)}>
-            <h4>{t("创建角色")}</h4>
+            <h4>{t('创建角色')}</h4>
             <label>
-              {t("角色标识")}
+              {t('角色标识')}
               <input
                 name="key"
                 required
@@ -490,15 +499,15 @@ export function StaffAdminManager({
               />
             </label>
             <label>
-              {t("显示名称")}
+              {t('显示名称')}
               <input name="displayName" required maxLength={120} />
             </label>
             <label>
-              {t("说明")}
+              {t('说明')}
               <textarea name="description" maxLength={500} />
             </label>
             <PermissionPicker permissions={permissions} selected={new Set()} />
-            <button>{t("创建角色")}</button>
+            <button>{t('创建角色')}</button>
           </form>
         )}
         <div className="module-grid">
@@ -506,13 +515,13 @@ export function StaffAdminManager({
             <div className="empty-state" key={role.id}>
               <strong>{role.displayName}</strong>
               <details>
-                <summary>{t("角色标识")}</summary>
+                <summary>{t('角色标识')}</summary>
                 <code>{role.key}</code>
               </details>
               <small>
                 {role.permissions
                   .map((permission) => permission.displayName || permission.key)
-                  .join(' · ') || t("无权限")}
+                  .join(' · ') || t('无权限')}
               </small>
               {canManage && (
                 <button
@@ -521,14 +530,14 @@ export function StaffAdminManager({
                     ?.roles.some((assigned) => assigned.id === role.id)}
                   onClick={() => setEditingRoleId(editingRoleId === role.id ? null : role.id)}
                 >
-                  {editingRoleId === role.id ? t("取消编辑") : t("编辑角色")}
+                  {editingRoleId === role.id ? t('取消编辑') : t('编辑角色')}
                 </button>
               )}
               {editingRoleId === role.id && (
                 <form className="ops-form" onSubmit={(event) => void saveRole(event, role.id)}>
                   <input type="hidden" name="expectedUpdatedAt" value={role.updatedAt} />
                   <label>
-                    {t("显示名称")}
+                    {t('显示名称')}
                     <input
                       name="displayName"
                       required
@@ -537,7 +546,7 @@ export function StaffAdminManager({
                     />
                   </label>
                   <label>
-                    {t("说明")}
+                    {t('说明')}
                     <textarea
                       name="description"
                       maxLength={500}
@@ -548,16 +557,16 @@ export function StaffAdminManager({
                     permissions={permissions}
                     selected={new Set(role.permissions.map((permission) => permission.id))}
                   />
-                  <button>{t("保存角色与权限")}</button>
+                  <button>{t('保存角色与权限')}</button>
                 </form>
               )}
             </div>
           ))}
         </div>
         <p>
-          {t("权限目录：")}
+          {t('权限目录：')}
           {permissions.map((permission) => permission.displayName || permission.key).join(' · ') ||
-            '暂无'}
+            t('暂无')}
         </p>
       </section>
     </>
@@ -587,7 +596,7 @@ function PermissionPicker({
   const t = useTranslation();
   return (
     <fieldset>
-      <legend>{t("权限选择")}</legend>
+      <legend>{t('权限选择')}</legend>
       {permissions.map((permission) => (
         <label key={permission.id}>
           <input
@@ -605,12 +614,12 @@ function PermissionPicker({
 
 function formatScopes(scopes: StaffDetail['dataScopes'], t: (value: string) => string) {
   const names = {
-    GLOBAL: t("全部数据"),
-    REGION: t("指定区域"),
-    FRANCHISEE: t("指定加盟商"),
-    STORE: t("指定门店"),
+    GLOBAL: t('全部数据'),
+    REGION: t('指定区域'),
+    FRANCHISEE: t('指定加盟商'),
+    STORE: t('指定门店'),
   };
-  return scopes.map((scope) => t(names[scope.type])).join(' · ') || t('无');
+  return scopes.map((scope) => names[scope.type]).join(' · ') || t('无');
 }
 
 function scopeLines(scopes: StaffDetail['dataScopes']) {
