@@ -1,3 +1,4 @@
+import { useTranslation } from './language';
 import { useEffect, useMemo, useState } from 'react';
 import type { StaffMeResponse } from '@xiaohai/contracts';
 import type { StaffStore } from '@xiaohai/contracts/stores';
@@ -27,6 +28,7 @@ const emptySummary: DashboardSummary = {
 };
 
 export function DashboardPanel({ token, me, currentStore }: Props) {
+  const t = useTranslation();
   const [summary, setSummary] = useState<DashboardSummary>(emptySummary);
   const [status, setStatus] = useState('请选择可访问门店');
 
@@ -113,31 +115,33 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
   return (
     <>
       <section className="hero">
-        <h2>{currentStore ? `${currentStore.name} 工作台` : '尚未分配可用门店'}</h2>
+        <h2>{currentStore ? `${currentStore.name} 工作台` : t('尚未分配可用门店')}</h2>
         <p>
           {currentStore
             ? `${currentStore.city} · ${currentStore.addressLine}`
-            : '请使用门店员工账号登录，或联系管理员确认门店权限。'}
+            : t('请使用门店员工账号登录，或联系管理员确认门店权限。')}
         </p>
       </section>
 
       <p className="dashboard-status" role="status">
-        {status}
+        {t(status)}
       </p>
 
-      <section className="metric-grid" aria-label="门店实时运营摘要">
+      <section className="metric-grid" aria-label={t('门店实时运营摘要')}>
         {metrics.map((metric) => (
           <button
-            key={metric.label}
+            key={metric.target}
             disabled={!visibleTargets.has(metric.target)}
-            title={!visibleTargets.has(metric.target) ? '当前账号没有此模块的访问权限' : undefined}
+            title={
+              !visibleTargets.has(metric.target) ? t('当前账号没有此模块的访问权限') : undefined
+            }
             onClick={() => {
               window.location.hash = `#/${metric.target}`;
             }}
           >
-            <span>{metric.label}</span>
+            <span>{t(metric.label)}</span>
             <strong>{metric.value === null ? '—' : metric.value}</strong>
-            <small>{metric.detail}</small>
+            <small>{t(metric.detail)}</small>
           </button>
         ))}
       </section>
@@ -150,8 +154,8 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
               window.location.hash = `#/${item.key}`;
             }}
           >
-            <strong>{item.label}</strong>
-            <span>{item.description}</span>
+            <strong>{t(item.label)}</strong>
+            <span>{t(item.description)}</span>
           </button>
         ))}
       </section>
