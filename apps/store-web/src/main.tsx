@@ -49,15 +49,15 @@ function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
       <section className="login-card">
         <LanguageSelector />
         <span className="eyebrow">PANGZHU STORE</span>
-        <h1>{t("胖竹门店工作台")}</h1>
-        <p>{t("登录后即可查看和管理您负责的门店。")}</p>
+        <h1>{t('胖竹门店工作台')}</h1>
+        <p>{t('登录后即可查看和管理您负责的门店。')}</p>
         <form onSubmit={(event) => void submit(event)}>
           <label>
-            {t("登录账号")}
+            {t('登录账号')}
             <input name="loginIdentifier" autoComplete="username" required minLength={3} />
           </label>
           <label>
-            {t("密码")}
+            {t('密码')}
             <input
               name="password"
               type="password"
@@ -66,7 +66,7 @@ function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
               minLength={8}
             />
           </label>
-          <button disabled={busy}>{busy ? t("登录中…") : t("进入工作台")}</button>
+          <button disabled={busy}>{busy ? t('登录中…') : t('进入工作台')}</button>
         </form>
         <p role="status">{t(status)}</p>
       </section>
@@ -118,8 +118,8 @@ function Shell({
         sessionStorage.removeItem(selectedStoreKey);
         setStoreStatus(
           error instanceof Error && ['STAFF_FORBIDDEN', 'HTTP_403'].includes(error.message)
-            ? t("当前账号无门店访问权限，请退出并使用门店员工账号登录。")
-            : t("暂时无法加载门店，请刷新页面重试。"),
+            ? '当前账号无门店访问权限，请退出并使用门店员工账号登录。'
+            : '暂时无法加载门店，请刷新页面重试。',
         );
       });
     return () => {
@@ -141,10 +141,10 @@ function Shell({
     <div className="shell">
       <aside>
         <div className="brand">
-          <strong>{t("胖竹书店")}</strong>
-          <span>{t("门店工作台")}</span>
+          <strong>{t('胖竹书店')}</strong>
+          <span>{t('门店工作台')}</span>
         </div>
-        <nav aria-label={t("门店模块")}>
+        <nav aria-label={t('门店模块')}>
           {visibleModules.map((item) => (
             <button
               key={item.key}
@@ -162,18 +162,18 @@ function Shell({
       <main className="workspace">
         <header>
           <div>
-            <span className="eyebrow">{t("胖竹书店")}</span>
+            <span className="eyebrow">{t('胖竹书店')}</span>
             <h1>{t(module.label)}</h1>
           </div>
           <div className="workspace-actions">
             <label className="store-picker">
-              {t("当前门店")}
+              {t('当前门店')}
               <select
                 value={storeId}
                 disabled={!stores.length}
                 onChange={(event) => chooseStore(event.target.value)}
               >
-                {!stores.length && <option value="">{t("无可用门店")}</option>}
+                {!stores.length && <option value="">{t('无可用门店')}</option>}
                 {stores
                   .filter((store) => store.operationalStatus === 'ACTIVE')
                   .map((store) => (
@@ -186,7 +186,7 @@ function Shell({
             <div className="identity">
               <LanguageSelector />
               <span>{me.staff.loginIdentifier}</span>
-              <button onClick={onLogout}>{t("退出")}</button>
+              <button onClick={onLogout}>{t('退出')}</button>
             </div>
           </div>
         </header>
@@ -277,9 +277,9 @@ function StoreRequired() {
   const t = useTranslation();
   return (
     <section className="panel">
-      <span className="tag">{t("门店权限")}</span>
-      <h2>{t("没有可用门店")}</h2>
-      <p>{t("请使用已分配门店的员工账号登录，或联系管理员。")}</p>
+      <span className="tag">{t('门店权限')}</span>
+      <h2>{t('没有可用门店')}</h2>
+      <p>{t('请使用已分配门店的员工账号登录，或联系管理员。')}</p>
     </section>
   );
 }
@@ -344,16 +344,16 @@ function App() {
     setToken(null);
     setMe(null);
   };
-  if (checking) return <main className="center">{t("正在确认登录状态…")}</main>;
+  if (checking) return <main className="center">{t('正在确认登录状态…')}</main>;
   if (token && !me && authError)
     return (
       <main className="login-page">
         <section className="login-card">
-          <h1>{t("暂时无法进入门店工作台")}</h1>
-          <p>{t("无法确认登录状态，请检查网络后重试。")}</p>
+          <h1>{t('暂时无法进入门店工作台')}</h1>
+          <p>{t('无法确认登录状态，请检查网络后重试。')}</p>
           <div className="button-row">
-            <button onClick={() => setRetryKey((value) => value + 1)}>{t("重试")}</button>
-            <button onClick={logout}>{t("退出登录")}</button>
+            <button onClick={() => setRetryKey((value) => value + 1)}>{t('重试')}</button>
+            <button onClick={logout}>{t('退出登录')}</button>
           </div>
         </section>
       </main>
