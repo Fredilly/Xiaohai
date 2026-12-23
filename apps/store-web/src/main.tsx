@@ -23,7 +23,7 @@ const tokenKey = 'staff_session_token';
 const selectedStoreKey = 'staff_selected_store_id';
 
 function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
-  const [status, setStatus] = useState('请使用 Staff Account 登录');
+  const [status, setStatus] = useState('请使用门店员工账号登录');
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,7 +37,7 @@ function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
       sessionStorage.setItem(tokenKey, result.session.token);
       onSignedIn(result.session.token);
     } catch {
-      setStatus('登录失败，请检查账号、密码与 API 状态');
+      setStatus('登录失败，请检查账号和密码，或稍后重试。');
     } finally {
       setBusy(false);
     }
@@ -47,7 +47,7 @@ function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
       <section className="login-card">
         <span className="eyebrow">PANGZHU STORE</span>
         <h1>胖竹门店工作台</h1>
-        <p>登录后进入门店工作台。门店范围与权限始终由服务端授权上下文决定。</p>
+        <p>登录后即可查看和管理您负责的门店。</p>
         <form onSubmit={(event) => void submit(event)}>
           <label>
             登录账号
@@ -112,7 +112,11 @@ function Shell({
         setStores([]);
         setStoreId('');
         sessionStorage.removeItem(selectedStoreKey);
-        setStoreStatus(error instanceof Error ? `门店加载失败：${error.message}` : '门店加载失败');
+        setStoreStatus(
+          error instanceof Error && ['STAFF_FORBIDDEN', 'HTTP_403'].includes(error.message)
+            ? '当前账号无门店访问权限，请退出并使用门店员工账号登录。'
+            : '暂时无法加载门店，请刷新页面重试。',
+        );
       });
     return () => {
       activeRequest = false;
@@ -141,6 +145,7 @@ function Shell({
             <button
               key={item.key}
               className={item.key === current ? 'active' : ''}
+              aria-current={item.key === current ? 'page' : undefined}
               onClick={() => {
                 window.location.hash = `#/${item.key}`;
               }}
@@ -153,7 +158,7 @@ function Shell({
       <main className="workspace">
         <header>
           <div>
-            <span className="eyebrow">STORE WORKSPACE</span>
+            <span className="eyebrow">胖竹书店</span>
             <h1>{module.label}</h1>
           </div>
           <div className="workspace-actions">
@@ -180,7 +185,11 @@ function Shell({
             </div>
           </div>
         </header>
-        {storeStatus && <p className="store-status">{storeStatus}</p>}
+        {storeStatus && (
+          <p className="store-status" role="status">
+            {storeStatus}
+          </p>
+        )}
         {deniedModule && <RouteAccessNotice module={deniedModule} />}
         {current === 'dashboard' ? (
           <DashboardPanel token={token} me={me} currentStore={currentStore} />
@@ -262,9 +271,9 @@ function Shell({
 function StoreRequired() {
   return (
     <section className="panel">
-      <span className="tag">Store context required</span>
+      <span className="tag">门店权限</span>
       <h2>没有可用门店</h2>
-      <p>当前账号没有加载到可访问门店，因此不会发起库存、租借或履约操作。</p>
+      <p>请使用已分配门店的员工账号登录，或联系管理员。</p>
     </section>
   );
 }
@@ -328,7 +337,7 @@ function App() {
     setToken(null);
     setMe(null);
   };
-  if (checking) return <main className="center">正在验证 Staff Session…</main>;
+  if (checking) return <main className="center">正在确认登录状态…</main>;
   if (token && !me && authError)
     return (
       <main className="login-page">

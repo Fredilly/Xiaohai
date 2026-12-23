@@ -73,17 +73,13 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
       {
         label: '可售库存',
         value: summary.availableUnits,
-        detail:
-          summary.inventorySkus === null
-            ? '缺少 inventory.read'
-            : `${summary.inventorySkus} 个 SKU`,
+        detail: summary.inventorySkus === null ? '暂无库存数据' : `${summary.inventorySkus} 个 SKU`,
         target: 'inventory',
       },
       {
         label: '低库存',
         value: summary.lowStock,
-        detail:
-          summary.outOfStock === null ? '缺少 inventory.read' : `其中缺货 ${summary.outOfStock}`,
+        detail: summary.outOfStock === null ? '暂无库存数据' : `其中缺货 ${summary.outOfStock}`,
         target: 'operations',
       },
       {
@@ -91,15 +87,14 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
         value: summary.openFulfillment,
         detail:
           summary.pickupWaiting === null || summary.deliveryActive === null
-            ? '缺少 fulfillment.read'
+            ? '暂无订单数据'
             : `自提 ${summary.pickupWaiting} · 配送 ${summary.deliveryActive}`,
         target: 'orders',
       },
       {
         label: '进行中租借',
         value: summary.activeRentals,
-        detail:
-          summary.overdueRentals === null ? '缺少 rental.read' : `逾期 ${summary.overdueRentals}`,
+        detail: summary.overdueRentals === null ? '暂无租借数据' : `逾期 ${summary.overdueRentals}`,
         target: 'rental',
       },
     ],
@@ -118,19 +113,12 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
   return (
     <>
       <section className="hero">
-        <span className="tag">M19 Store Web</span>
-        <h2>{currentStore ? `${currentStore.name} 工作台` : '今天从这里开始门店工作'}</h2>
+        <h2>{currentStore ? `${currentStore.name} 工作台` : '尚未分配可用门店'}</h2>
         <p>
           {currentStore
             ? `${currentStore.city} · ${currentStore.addressLine}`
-            : '请先确认当前账号具有 stores.read 权限和可访问门店范围。'}
+            : '请使用门店员工账号登录，或联系管理员确认门店权限。'}
         </p>
-        <div className="scope">
-          服务端 Data Scope：
-          {me.dataScopes.length
-            ? me.dataScopes.map((item) => item.type).join(' · ')
-            : '暂无授权范围'}
-        </div>
       </section>
 
       <p className="dashboard-status" role="status">
@@ -164,17 +152,8 @@ export function DashboardPanel({ token, me, currentStore }: Props) {
           >
             <strong>{item.label}</strong>
             <span>{item.description}</span>
-            <em>{item.status}</em>
           </button>
         ))}
-      </section>
-
-      <section className="notice">
-        <strong>安全边界</strong>
-        <p>
-          首页数据来自现有 M14–M16 Staff API，并按当前门店查询。前端门店选择器只决定页面上下文，
-          每个请求仍由 API 根据 Staff Session + RBAC + Data Scope 校验。
-        </p>
       </section>
     </>
   );

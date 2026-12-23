@@ -28,6 +28,16 @@ describe('Store Web module visibility', () => {
     );
   });
 
+  it('requires every catalog permission even when unrelated permissions are present', () => {
+    for (const permissions of [
+      ['stores.read', 'catalog.edit', 'catalog.correction.review'],
+      ['inventory.read', 'catalog.edit', 'fulfillment.read'],
+      ['stores.read', 'inventory.read', 'meiping.correction.review'],
+    ]) {
+      expect(visibleStoreModules(permissions).map((item) => item.key)).not.toContain('catalog');
+    }
+  });
+
   it('lets a reviewer open the migration draft without inventory write permissions', () => {
     const reviewer = visibleStoreModules(['stores.read', 'meiping.correction.review']).map(
       (item) => item.key,
