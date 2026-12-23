@@ -254,6 +254,11 @@ export function StaffAdminManager({
     }
   }
 
+  const permissionDirectory = permissions.map(
+    (permission) => permission.displayName || permission.key,
+  );
+  const permissionText = permissionDirectory.join(' · ') || t('暂无');
+
   return (
     <>
       <section className="panel">
@@ -334,18 +339,12 @@ export function StaffAdminManager({
               <summary>{t('账号编号')}</summary>
               <code>{detail.id}</code>
             </details>
-            <p>
-              {t('状态：')}
-              {detail.enabled ? t('启用') : t('停用')}
-            </p>
+            <p>{`${t('状态：')} ${detail.enabled ? t('启用') : t('停用')}`}</p>
             <p>
               {t('角色：')}
               {detail.roles.map((role) => role.key).join(' · ') || t('无')}
             </p>
-            <p>
-              {t('授权范围：')}
-              {formatScopes(detail.dataScopes, t)}
-            </p>
+            <p>{`${t('授权范围：')} ${formatScopes(detail.dataScopes, t)}`}</p>
             <details>
               <summary>{t('查看授权对象编号')}</summary>
               <code>{scopeLines(detail.dataScopes) || t('无')}</code>
@@ -565,8 +564,7 @@ export function StaffAdminManager({
         </div>
         <p>
           {t('权限目录：')}
-          {permissions.map((permission) => permission.displayName || permission.key).join(' · ') ||
-            t('暂无')}
+          {permissionText}
         </p>
       </section>
     </>
