@@ -1,3 +1,4 @@
+import { LanguageSelector, useTranslation } from './language';
 import { StrictMode, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { StaffMeResponse } from '@xiaohai/contracts';
@@ -25,6 +26,7 @@ import { installSessionExpiryInterceptor } from './session-expiry';
 const tokenKey = 'staff_session_token';
 
 function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
+  const t = useTranslation();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -47,23 +49,24 @@ function Login({ onSignedIn }: { onSignedIn: (token: string) => void }) {
   return (
     <main className="login-page">
       <section className="login-card">
-        <div className="brand-mark">小海童话 · 总部</div>
-        <h1>总部运营后台</h1>
-        <p className="muted">统一管理门店、商品与日常运营。</p>
+        <LanguageSelector />
+        <div className="brand-mark">{t("小海童话 · 总部")}</div>
+        <h1>{t("总部运营后台")}</h1>
+        <p className="muted">{t("统一管理门店、商品与日常运营。")}</p>
         <form onSubmit={(e) => void submit(e)}>
           <label>
-            登录账号
+            {t("登录账号")}
             <input name="loginIdentifier" required minLength={3} />
           </label>
           <label>
-            密码
+            {t("密码")}
             <input name="password" type="password" required minLength={8} />
           </label>
-          <button disabled={busy}>{busy ? '登录中…' : '登录后台'}</button>
+          <button disabled={busy}>{busy ? t("登录中…") : t("登录后台")}</button>
         </form>
         {status && (
           <p className="form-error" role="alert">
-            {status}
+            {t(status)}
           </p>
         )}
       </section>
@@ -80,6 +83,7 @@ function Shell({
   token: string;
   onLogout: () => void;
 }) {
+  const t = useTranslation();
   const initial = window.location.hash.replace('#/', '') || 'dashboard';
   const [active, setActive] = useState(initial);
   useEffect(() => {
@@ -94,9 +98,9 @@ function Shell({
   );
   const current = visibleModules.some((item) => item.key === active) ? active : module.key;
   const groups = [
-    { label: '概览', keys: ['dashboard'] },
+    { label: t("概览"), keys: ['dashboard'] },
     {
-      label: '业务',
+      label: t("业务"),
       keys: [
         'stores',
         'catalog',
@@ -108,24 +112,24 @@ function Shell({
         'fulfillment',
       ],
     },
-    { label: '内容', keys: ['content', 'ai', 'cms'] },
-    { label: '商业', keys: ['franchise', 'payments', 'commission', 'finance'] },
-    { label: '系统', keys: ['staff', 'system'] },
+    { label: t("内容"), keys: ['content', 'ai', 'cms'] },
+    { label: t("商业"), keys: ['franchise', 'payments', 'commission', 'finance'] },
+    { label: t("系统"), keys: ['staff', 'system'] },
   ];
 
   return (
     <div className="shell">
       <aside>
         <div className="brand">
-          <strong>小海童话</strong>
-          <span>总部运营后台</span>
+          <strong>{t("小海童话")}</strong>
+          <span>{t("总部运营后台")}</span>
         </div>
-        <nav aria-label="总部功能导航">
+        <nav aria-label={t("总部功能导航")}>
           {groups.map((group) => {
             const items = visibleModules.filter((item) => group.keys.includes(item.key));
             return items.length ? (
-              <div className="nav-group" key={group.label}>
-                <span className="nav-group-title">{group.label}</span>
+              <div className="nav-group" key={t(group.label)}>
+                <span className="nav-group-title">{t(group.label)}</span>
                 {items.map((item) => (
                   <button
                     className={item.key === current ? 'nav-active' : ''}
@@ -136,7 +140,7 @@ function Shell({
                     }}
                   >
                     <NavIcon name={item.key} />
-                    {item.label}
+                    {t(item.label)}
                   </button>
                 ))}
               </div>
@@ -148,13 +152,14 @@ function Shell({
         <header>
           <div>
             <span className="eyebrow">
-              总部运营 / {groups.find((group) => group.keys.includes(current))?.label}
+              {t("总部运营 /")} {t(groups.find((group) => group.keys.includes(current))?.label ?? '')}
             </span>
-            <h1>{module.label}</h1>
+            <h1>{t(module.label)}</h1>
           </div>
           <div className="staff-chip">
+            <LanguageSelector />
             <span>{me.staff.loginIdentifier}</span>
-            <button onClick={onLogout}>退出</button>
+            <button onClick={onLogout}>{t("退出")}</button>
           </div>
         </header>
         {current === 'dashboard' ? (
@@ -202,7 +207,7 @@ function Shell({
         ) : current === 'commission' ? (
           <CommissionManager token={token} />
         ) : (
-          <Preview title={module.label} description={module.description} me={me} />
+          <Preview title={t(module.label)} description={module.description} me={me} />
         )}
       </main>
     </div>
@@ -218,6 +223,7 @@ function Preview({
   description: string;
   me: StaffMeResponse;
 }) {
+  const t = useTranslation();
   return (
     <section className="panel preview">
       <span className="badge">暂未开放</span>
@@ -231,16 +237,16 @@ function Preview({
         <div className="context">
           <p>可用权限：{me.permissions.length} 项</p>
           <p>
-            授权范围：{' '}
+            {t("授权范围：")}{' '}
             {me.dataScopes
               .map((scope) =>
                 scope.type === 'GLOBAL'
-                  ? '全部数据'
+                  ? t("全部数据")
                   : scope.type === 'STORE'
-                    ? '指定门店'
-                    : '指定区域',
+                    ? t("指定门店")
+                    : t("指定区域"),
               )
-              .join(' · ') || '暂无'}
+              .join(' · ') || t("暂无")}
           </p>
         </div>
       )}
@@ -249,6 +255,7 @@ function Preview({
 }
 
 function App() {
+  const t = useTranslation();
   const [token, setToken] = useState(() => sessionStorage.getItem(tokenKey));
   const [me, setMe] = useState<StaffMeResponse | null>(null);
   const [checking, setChecking] = useState(Boolean(token));
@@ -303,16 +310,16 @@ function App() {
     setMe(null);
   };
   if (!token) return <Login onSignedIn={setToken} />;
-  if (checking) return <main className="login-page">正在确认登录状态…</main>;
+  if (checking) return <main className="login-page">{t("正在确认登录状态…")}</main>;
   if (!me && authError)
     return (
       <main className="login-page">
         <section className="login-card">
-          <h1>暂时无法进入后台</h1>
-          <p>无法确认登录状态，请检查网络后重试。</p>
+          <h1>{t("暂时无法进入后台")}</h1>
+          <p>{t("无法确认登录状态，请检查网络后重试。")}</p>
           <div className="button-row">
-            <button onClick={() => setRetryKey((value) => value + 1)}>重试</button>
-            <button onClick={logout}>退出登录</button>
+            <button onClick={() => setRetryKey((value) => value + 1)}>{t("重试")}</button>
+            <button onClick={logout}>{t("退出登录")}</button>
           </div>
         </section>
       </main>
